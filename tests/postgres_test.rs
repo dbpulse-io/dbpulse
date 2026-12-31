@@ -294,6 +294,10 @@ async fn test_postgres_reports_backend_host() {
         !host.trim().is_empty(),
         "Expected non-empty PostgreSQL backend host"
     );
+    assert!(
+        !host.contains('/'),
+        "PostgreSQL backend host should not carry a network suffix: {host}"
+    );
 }
 
 #[tokio::test]

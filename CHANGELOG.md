@@ -1,3 +1,11 @@
+## Unreleased
+
+### Fixed
+
+* Report the PostgreSQL server address in `dbpulse_database_host_info` without
+  the `/32` or `/128` network suffix. The `host` label changes once for TCP
+  connections, so update any query or alert that filters on the old value.
+
 ## [0.12.1] - 2026-12-31
 
 ### Added

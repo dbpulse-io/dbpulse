@@ -313,7 +313,7 @@ async fn fetch_postgres_health_info(
     .fetch_one(&mut *conn)
     .await
     .context("Failed to fetch PostgreSQL server information")?;
-    let db_host = sqlx::query_scalar("SELECT COALESCE(inet_server_addr()::text, 'local')")
+    let db_host = sqlx::query_scalar("SELECT COALESCE(host(inet_server_addr()), 'local')")
         .fetch_optional(&mut *conn)
         .await
         .ok()
