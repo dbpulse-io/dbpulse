@@ -1,0 +1,100 @@
+# dbpulse contributor guide
+
+dbpulse is a Rust 2024 CLI and library for synthetic read/write monitoring of
+PostgreSQL, MySQL, MariaDB, and Valkey. It runs on Tokio, emits JSON pulse
+records, and serves Prometheus metrics through Axum at `/metrics`.
+The GitHub repository is `dbpulse-io/dbpulse`.
+
+## Working agreement
+
+- Follow [AI_POLICY.md](AI_POLICY.md). Preserve changes already in the checkout
+  and leave contributions ready for human review.
+- Prepare code and release changes on `sandbox`. Use plain imperative commit
+  subjects without Conventional Commit prefixes. Sign commits destined for
+  release branches. Omit AI co-author trailers, attribution notes, and PR credits.
+- When the user requests delegation in Herdr, open the agent in its own tab in
+  `dbpulse-agents` and keep the caller's pane intact. For a read-only Claude
+  review, allow `Read,Grep,Glob` and use `--permission-mode dontAsk`.
+
+## Code map and conventions
+
+| Work | Entry points |
+| --- | --- |
+| Binary entry and CLI contract | [Binary](src/bin/dbpulse.rs), [CLI](src/cli/), [usage](README.md) |
+| Scheduling, shutdown, and pulse output | [Monitor](src/pulse.rs) and [binary signal handling](src/bin/dbpulse.rs) |
+| Database checks and connection policy | [Drivers](src/queries/), [TLS policy and certificate cache](src/tls/) |
+| Metrics, dashboards, and alert rules | [Metric registry](src/metrics.rs), [Grafana](grafana/), [dashboard guide](grafana/README.md) |
+| Integration fixtures and packaging | [Just recipes](.justfile), [TLS fixtures](TLS_TESTING.md), [CI](.github/workflows/build.yml), [Dockerfile](Dockerfile) |
+
+- Keep the binary focused on CLI startup and process signals. Put monitoring
+  behavior in the library. When changing flags, DSNs, or defaults, check CLI
+  help and the examples in the README together.
+- Use the lints in [Cargo.toml](Cargo.toml). Avoid `unwrap`, `expect`, `panic!`,
+  unchecked indexing, and holding a lock across `.await` in production paths.
+- Use `mysql` as the driver and metric identity for both MySQL and MariaDB.
+  Treat emitted samples as authoritative. Update affected dashboard queries,
+  alert rules, and docs together when metrics or labels change.
+- Keep the advisory exceptions in [.cargo/audit.toml](.cargo/audit.toml) and
+  [deny.toml](deny.toml) aligned. The reusable test workflow is called by
+  [Test & Build](.github/workflows/build.yml).
+
+## Local validation
+
+- Run `cargo fmt --all -- --check`, `cargo clippy --locked --all-targets --all-features`,
+  and `cargo test --locked` for focused development checks. Use
+  `cargo test --locked --test timeout_regression_test` for loopback and timeout
+  regressions.
+- Run `just test` for the full local gate. It runs the Rust checks and release
+  regression scripts, then exercises the Podman integration, TLS, and Valkey
+  fixtures. Run `just test-failover` separately. Run the fixture suites
+  sequentially because they reuse container names and host ports. PostgreSQL
+  fixtures use version 19, including the Alpine TLS image.
+- Run `just metrics` to build the container image and start the local Podman
+  dashboard stack. Check PostgreSQL, MariaDB, and Valkey under **Instance** in
+  [Grafana](http://127.0.0.1:3002/). [Prometheus](http://127.0.0.1:9092/)
+  scrapes the probes and loads the alert rules. The dashboard reloads JSON
+  edits. Run `just metrics-stop` to remove the disposable pod and data, then
+  start again after changing Rust code. See the [dashboard guide](grafana/README.md#local-dashboard-development).
+- The scratch image consumes staged static binaries under
+  `bin/<architecture>/dbpulse`. Use `cargo build --release --locked` for a
+  native build or `just build-musl` for the local x86-64 musl build. Release CI
+  also builds ARM64 musl and Apple Silicon macOS. Keep the release asset list,
+  package metadata, and image paths aligned.
+
+## Releases
+
+Use [.justfiles/release.just](.justfiles/release.just),
+[Test & Build](.github/workflows/build.yml), and
+[Release](.github/workflows/release.yml) as the executable release reference.
+See [RELEASING.md](RELEASING.md) for operator commands and recovery.
+
+**First release.** After approval, qualify the setup
+commit with **CI OK** on `sandbox` and `develop`, then fast-forward the
+default branch `main` to that same commit. GitHub uses the workflow on the
+default branch to enable manual dispatch. Before the first stable tag, the
+latency report builds its baseline from the published `0.12.0` crate. Use
+`0.12.1` for the first patch release from this repository.
+
+1. Sync `sandbox` with the release branches. Prepare fixes at the currently
+   published version and put pending notes under `## Unreleased` in
+   [CHANGELOG.md](CHANGELOG.md). Qualify the preparation commit with
+   **CI OK** on `sandbox`.
+2. From a clean `sandbox`, run the requested bump recipe once (`just bump`,
+   `just bump-minor`, or `just bump-major`). It tests the checkout and the
+   candidate, updates the version, lockfile, and changelog, then signs the
+   candidate. Review the diff before pushing. If a release already has a
+   candidate, resume it before considering another bump.
+3. Record the full candidate SHA and inspect the commit message with
+   `git log -1 --format=%B`. Push the candidate to `sandbox` and wait for
+   **CI OK** on that SHA. Verify the remote tip, fast-forward `develop` to
+   the same SHA, and wait for that branch's **CI OK**. A new SHA needs its
+   own checks. Use regular pushes for promotion.
+4. Verify crates.io Trusted Publishing for `dbpulse-io/dbpulse` with workflow
+   `release.yml` and an empty environment field. With explicit publication
+   authorization, verify the remote `develop` SHA and run `just release`.
+   The workflow creates the release tag and publishes the artifacts.
+   The recipe advances `main` after success. After an interruption, inspect
+   the existing run and tag before resuming.
+5. Verify the tag and `main` SHA, GitHub assets, crate checksum, and digest
+   for `ghcr.io/dbpulse-io/dbpulse`. For the first image, check its visibility
+   and verify an anonymous pull.

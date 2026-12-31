@@ -1,0 +1,103 @@
+[package]
+name = "dbpulse"
+version = "0.12.0"
+authors = ["Nicolas Embriz <nbari@tequila.io>"]
+description = "Synthetic database monitoring for read/write availability and latency"
+documentation = "https://github.com/dbpulse-io/dbpulse/blob/main/README.md"
+repository = "https://github.com/dbpulse-io/dbpulse"
+readme = "README.md"
+keywords = ["mariadb", "postgres", "valkey", "monitor", "metrics"]
+categories = ["command-line-utilities", "command-line-interface"]
+license = "BSD-3-Clause"
+edition = "2024"
+exclude = [
+    "/.envrc",
+    "/.github/actions",
+    "/.github/container",
+    "/.github/scripts",
+    "/.github/workflows",
+    "/.justfile",
+    "/.justfiles",
+    "/grafana",
+    "/scripts/metrics-dev.sh",
+    "/scripts/test-linux-packages.sh",
+    "/scripts/test-release-*.sh",
+]
+
+[lints.rust]
+warnings = "deny"
+
+[lints.clippy]
+# Allow unstable/opinionated lints (lower priority so individual lints can override)
+nursery = { level = "allow", priority = -1 }
+
+# Enforce pedantic lints
+pedantic = { level = "deny", priority = -1 }
+
+# Core lint groups
+all = { level = "deny", priority = -1 }
+correctness = { level = "deny", priority = -1 }
+suspicious = { level = "deny", priority = -1 }
+perf = { level = "deny", priority = -1 }
+complexity = { level = "deny", priority = -1 }
+
+# Safety-critical lints
+unwrap_used = "deny"
+expect_used = "deny"
+panic = "deny"
+indexing_slicing = "deny"
+await_holding_lock = "deny"
+
+# Performance + memory reliability
+needless_borrow = "deny"
+needless_collect = "deny"
+large_stack_arrays = "deny"
+
+[dependencies]
+anyhow = "1"
+axum = "0.8"
+clap = { version = "4.6", features = ["env"]}
+dsn = "1"
+futures = "0.3"
+rustls = { version = "0.23", default-features = false, features = ["aws_lc_rs", "log", "std"] }
+x509-parser = "0.18"
+prometheus = { version = "0.14", features = ["process"] }
+rand = "0.10"
+redis = { version = "1.8.6", default-features = false, features = ["tokio-comp"] }
+serde = { version = "1.0", features = ["derive"] }
+serde_json = "1.0"
+sqlx = { version = "0.9", features = ["mysql", "postgres", "runtime-tokio", "uuid", "tls-rustls-aws-lc-rs"] }
+time = { version = "0.3", features = ["formatting", "macros", "parsing"] }
+tokio = { version = "1", features = ["fs", "io-util", "macros", "net", "rt-multi-thread", "signal", "sync", "time"] }
+tokio-rustls = "0.26"
+uuid = { version = "1.30", features = ["v4"] }
+webpki-roots = "1.0"
+
+[dev-dependencies]
+testcontainers = { version = "0.29.2", default-features = false }
+tokio = { version = "1", features = ["test-util"] }
+
+[package.metadata.generate-rpm]
+assets = [
+    { source = "target/release/dbpulse", dest = "/usr/bin/dbpulse", mode = "0755" },
+    { source = "LICENSE", dest = "/usr/share/licenses/dbpulse/LICENSE", mode = "0644" },
+]
+
+[package.metadata.deb]
+section = "utils"
+priority = "optional"
+license-file = ["LICENSE", "0"]
+copyright = "2019, Nicolas Embriz and 2026, dbpulse.io"
+extended-description = """\
+Checks read/write availability and latency on PostgreSQL, MySQL, MariaDB, \
+and Valkey. Emits JSON pulse records and exposes Prometheus metrics."""
+assets = [
+  ["target/release/dbpulse", "/usr/bin/dbpulse", "755"],
+]
+depends = ""
+
+[profile.release]
+opt-level = 3
+lto = "fat"
+codegen-units = 1
+strip = true

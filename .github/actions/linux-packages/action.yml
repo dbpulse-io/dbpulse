@@ -1,0 +1,69 @@
+name: Linux packages
+description: >-
+  Build the RPM and DEB of an already built release binary. The tools are pinned so a
+  package made later is made the same way; update them deliberately.
+inputs:
+  target:
+    description: Rust target the binary was built for.
+    required: true
+  package:
+    description: Package (binary) name.
+    required: true
+  out:
+    description: Directory that receives the .rpm and .deb files.
+    required: false
+    default: dist
+runs:
+  using: composite
+  steps:
+    # Compiling both tools dominates the job, so the installed binaries are cached; the
+    # key holds the pinned versions, so bumping a version below installs it afresh, and the
+    # compiler version, so a binary built by another compiler is never restored.
+    - id: rustc
+      shell: bash
+      run: echo "version=$(rustc --version | awk '{print $2}')" >> "$GITHUB_OUTPUT"
+
+    - id: tools
+      uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6
+      with:
+        path: |
+          ~/.cargo/bin/cargo-generate-rpm
+          ~/.cargo/bin/cargo-deb
+        key: linux-packages-${{ runner.os }}-${{ runner.arch }}-rustc-${{ steps.rustc.outputs.version }}-rpm-0.21.1-deb-3.8.0
+
+    - if: steps.tools.outputs.cache-hit != 'true'
+      shell: bash
+      run: |
+        set -euo pipefail
+        cargo install cargo-generate-rpm --version 0.21.1 --locked
+        cargo install cargo-deb --version 3.8.0 --locked
+
+    - shell: bash
+      env:
+        TARGET: ${{ inputs.target }}
+        PACKAGE: ${{ inputs.package }}
+        OUT: ${{ inputs.out }}
+      run: |
+        set -euo pipefail
+        strip -s "target/${TARGET}/release/${PACKAGE}" || true
+        mkdir -p "${OUT}"
+        cargo generate-rpm --target "${TARGET}"
+        cargo deb --no-build --target "${TARGET}"
+        cp "target/${TARGET}"/generate-rpm/*.rpm "target/${TARGET}"/debian/*.deb "${OUT}/"
+        ls -al "${OUT}"
+
+    - id: info
+      uses: ./.github/actions/crate-info
+
+    - name: Inspect package metadata and contents
+      shell: bash
+      env:
+        OUT: ${{ inputs.out }}
+        PACKAGE: ${{ inputs.package }}
+        VERSION: ${{ steps.info.outputs.version }}
+      run: |
+        set -euo pipefail
+        if ! command -v rpm >/dev/null; then
+          sudo apt-get install -y rpm
+        fi
+        bash scripts/test-linux-packages.sh "$OUT" "$PACKAGE" "$VERSION"

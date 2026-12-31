@@ -1,0 +1,5 @@
+# Configuration for cargo-audit, run by .github/workflows/security-audit.yml
+# Keep this list in sync with the `ignore` list in ../deny.toml.
+
+[advisories]
+ignore = []

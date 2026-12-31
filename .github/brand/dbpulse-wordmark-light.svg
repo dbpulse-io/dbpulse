@@ -1,0 +1,11 @@
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 172 36" fill="none">
+  <g transform="translate(2 2) scale(0.25)" stroke-width="9" stroke-linecap="round" stroke-linejoin="round">
+    <g stroke="#10181C">
+      <ellipse cx="64" cy="25" rx="43" ry="16"/>
+      <path d="M21 25 V55 M107 25 V55"/>
+      <path d="M21 84 V98 A43 16 0 0 0 107 98 V84"/>
+    </g>
+    <path stroke="#00BF88" d="M8 70 H35 L46 49 L65 93 L77 70 H120"/>
+  </g>
+  <text x="44" y="25.5" fill="#10181C" font-family="'Plus Jakarta Sans', system-ui, -apple-system, sans-serif" font-size="22" font-weight="700" letter-spacing="-0.03em">dbpulse</text>
+</svg>

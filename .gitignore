@@ -1,0 +1,13 @@
+**/*.rs.bk
+rpm
+/target/
+**/*.rs.bk
+.DS_Store
+.claude/
+.copilot/
+.cursor/
+.idea/
+.vscode/
+
+# TLS certificates for testing
+.certs/
