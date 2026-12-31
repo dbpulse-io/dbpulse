@@ -13,6 +13,9 @@ permissions:
 jobs:
   test:
     uses: ./.github/workflows/test.yml
+    with:
+      # Push-only self-hosted routing; an unset MACOS_RUNNER falls back to the hosted OS.
+      macos_runner: ${{ github.event_name == 'push' && vars.MACOS_RUNNER || 'macos-latest' }}
 
   coverage:
     uses: ./.github/workflows/coverage.yml
@@ -24,7 +27,8 @@ jobs:
 
   build:
     name: Build (${{ matrix.target }})
-    runs-on: ${{ matrix.os }}
+    # Same push-only self-hosted routing as the test workflow's macOS entry.
+    runs-on: ${{ matrix.os == 'macos-latest' && (github.event_name == 'push' && vars.MACOS_RUNNER || 'macos-latest') || matrix.os }}
     needs: test
     timeout-minutes: 60
     strategy:
