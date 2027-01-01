@@ -403,3 +403,13 @@ test-tls:
   echo "🧹 Cleaning up..."
   tls_teardown
   echo "✅ All TLS tests passed!"
+
+# Verify native remote write against real, disposable receivers
+test-remote-write *receivers:
+  cargo build --locked
+  python3 scripts/test-remote-write.py target/debug/dbpulse {{receivers}}
+
+# Compare healthy-state resource use at the default monitor cadence on Linux
+bench-remote-write seconds="90":
+  cargo build --release --locked
+  python3 scripts/test-remote-write.py target/release/dbpulse --benchmark-seconds {{seconds}}

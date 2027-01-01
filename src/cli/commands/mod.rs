@@ -91,7 +91,7 @@ pub fn new() -> Command {
         .literal(AnsiColor::Blue.on_default() | Effects::BOLD)
         .placeholder(AnsiColor::Green.on_default());
 
-    Command::new(env!("CARGO_PKG_NAME"))
+    let command = Command::new(env!("CARGO_PKG_NAME"))
         .about(env!("CARGO_PKG_DESCRIPTION"))
         .version(env!("CARGO_PKG_VERSION"))
         .long_version(env!("DBPULSE_LONG_VERSION"))
@@ -126,7 +126,8 @@ pub fn new() -> Command {
                 .default_value("300")
                 .value_parser(clap::value_parser!(u32))
                 .help("Minimum time between size queries, 0 to sample every check"),
-        )
+        );
+    crate::remote_write::args(command)
 }
 
 #[cfg(test)]

@@ -1,35 +1,33 @@
 use super::{commands, dispatch};
+use crate::{pulse::MonitorControl, remote_write::RemoteWriteConfig};
 use anyhow::Result;
 
-/// Main orchestrator - Pure orchestration with no business logic
-///
-/// Five-step data flow:
-/// 1. Parse: Extract CLI arguments
-/// 2. Extract Verbosity: Convert flag count to logging level (not used here)
-/// 3. Initialize Telemetry: Set up structured logging/tracing (not used here)
-/// 4. Dispatch: Convert `ArgMatches` into typed Action enum
-/// 5. Execute: Run the action's business logic
+/// Run the CLI until the monitoring service terminates.
 ///
 /// # Errors
 ///
-/// Returns an error if any step in the flow fails
+/// Returns an error if CLI setup or monitoring fails.
 pub async fn start() -> Result<()> {
-    // 1. Parse: Extract CLI arguments
+    start_with_shutdown(std::future::pending()).await
+}
+
+/// Run the CLI and drain durable remote writes when the shutdown signal resolves.
+///
+/// # Errors
+///
+/// Returns an error if CLI setup or monitoring fails.
+pub async fn start_with_shutdown(
+    shutdown: impl Future<Output = ()> + Send + 'static,
+) -> Result<()> {
     let matches = commands::new().get_matches();
-
-    // 2. Extract Verbosity (optional - not used in dbpulse)
-    // let verbosity = extract_verbosity(&matches);
-
-    // 3. Initialize Telemetry (optional - can be added later)
-    // telemetry::init(verbosity)?;
-
-    // 4. Dispatch: Convert ArgMatches into typed Action enum
     let action = dispatch::dispatch(&matches)?;
-
-    // 5. Execute: Run the action's business logic
+    let super::actions::Action::Monitor { interval, .. } = &action;
+    let remote_write = RemoteWriteConfig::parse(&matches, *interval)?;
     action
-        .execute_with_options(dispatch::monitor_options(&matches))
-        .await?;
-
-    Ok(())
+        .execute_with_options(MonitorControl {
+            options: dispatch::monitor_options(&matches),
+            remote_write,
+            shutdown: Box::pin(shutdown),
+        })
+        .await
 }

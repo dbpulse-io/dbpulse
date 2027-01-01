@@ -1,7 +1,7 @@
 use super::Action;
 
 /// Execute the action's business logic by delegating to the appropriate module
-pub async fn execute(action: Action, options: crate::pulse::MonitorOptions) -> anyhow::Result<()> {
+pub async fn execute(action: Action, options: crate::pulse::MonitorControl) -> anyhow::Result<()> {
     match action {
         Action::Monitor {
             dsn,

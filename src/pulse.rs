@@ -94,6 +94,22 @@ pub(crate) struct MonitorOptions {
     pub size_interval: u32,
 }
 
+pub(crate) struct MonitorControl {
+    pub options: MonitorOptions,
+    pub remote_write: Option<crate::remote_write::RemoteWriteConfig>,
+    pub shutdown: std::pin::Pin<Box<dyn Future<Output = ()> + Send>>,
+}
+
+impl Default for MonitorControl {
+    fn default() -> Self {
+        Self {
+            options: MonitorOptions::default(),
+            remote_write: None,
+            shutdown: Box::pin(std::future::pending()),
+        }
+    }
+}
+
 static MONITOR_ACTIVE: AtomicBool = AtomicBool::new(false);
 
 // The public collectors share a process-wide registry.
@@ -136,7 +152,7 @@ pub async fn start(
         port,
         range,
         tls,
-        MonitorOptions::default(),
+        MonitorControl::default(),
     )
     .await
 }
@@ -148,8 +164,13 @@ pub(crate) async fn start_with_options(
     port: u16,
     range: u32,
     tls: TlsConfig,
-    options: MonitorOptions,
+    control: MonitorControl,
 ) -> anyhow::Result<()> {
+    let MonitorControl {
+        options,
+        remote_write,
+        mut shutdown,
+    } = control;
     // An unsupported driver used to be rejected only on the first check, once
     // the metrics listener was already bound and serving. Fail before any of
     // that is set up.
@@ -165,28 +186,17 @@ pub(crate) async fn start_with_options(
     let _active_monitor = ActiveMonitor::acquire()?;
 
     // Bind to socket with smart fallback
-    let (listener, bind_addr) = match listen {
-        Some(addr) => {
-            // Explicit address specified - bind to it
-            let socket_addr = format!("{addr}:{port}");
-            let listener = TcpListener::bind(&socket_addr).await?;
-            (listener, socket_addr)
-        }
-        None => {
-            // Auto mode: try IPv6 first, fallback to IPv4
-            if let Ok(l) = TcpListener::bind(format!("::0:{port}")).await {
-                (l, format!("[::]:{port}"))
-            } else {
-                // Fallback to IPv4 if IPv6 fails
-                let socket_addr = format!("0.0.0.0:{port}");
-                (TcpListener::bind(&socket_addr).await?, socket_addr)
-            }
-        }
+    let (listener, bind_addr) = tokio::select! {
+        result = metrics_listener(listen, port) => result?,
+        () = &mut shutdown => return Ok(()),
     };
 
     // Register every metric before serving the first scrape.
     metrics::init(Some(database));
     PULSE.set(0);
+    let exporter = remote_write
+        .map(crate::remote_write::RemoteWriteConfig::start)
+        .transpose()?;
     let app = Router::new().route("/metrics", get(metrics_handler));
 
     println!(
@@ -229,25 +239,47 @@ pub(crate) async fn start_with_options(
             rx.recv().await;
         });
 
-    tokio::select! {
-        result = server => {
-            result?;
+    let result = tokio::select! {
+        result = server => result.map_err(anyhow::Error::from),
+        result = monitor => match result {
+            Ok(()) => Err(anyhow::anyhow!("Monitoring loop stopped")),
+            Err(error) => {
+                eprintln!("Monitoring loop panicked: {error:?}");
+                Err(anyhow::anyhow!("Monitoring loop panicked"))
+            }
+        },
+        () = shutdown => Ok(()),
+    };
+    if let Some(exporter) = exporter {
+        exporter.drain().await;
+    }
+    result
+}
+
+async fn metrics_listener(
+    listen: Option<IpAddr>,
+    port: u16,
+) -> anyhow::Result<(TcpListener, String)> {
+    let (listener, bind_addr) = match listen {
+        Some(addr) => {
+            // Explicit address specified - bind to it
+            let socket_addr = format!("{addr}:{port}");
+            let listener = TcpListener::bind(&socket_addr).await?;
+            (listener, socket_addr)
         }
-        result = monitor => {
-            match result {
-                Ok(()) => {
-                    eprintln!("Monitoring loop exited unexpectedly");
-                    anyhow::bail!("Monitoring loop stopped");
-                }
-                Err(e) => {
-                    eprintln!("Monitoring loop panicked: {e:?}");
-                    anyhow::bail!("Monitoring loop panicked");
-                }
+        None => {
+            // Auto mode: try IPv6 first, fallback to IPv4
+            if let Ok(l) = TcpListener::bind(format!("::0:{port}")).await {
+                (l, format!("[::]:{port}"))
+            } else {
+                // Fallback to IPv4 if IPv6 fails
+                let socket_addr = format!("0.0.0.0:{port}");
+                (TcpListener::bind(&socket_addr).await?, socket_addr)
             }
         }
-    }
+    };
 
-    Ok(())
+    Ok((listener, bind_addr))
 }
 
 async fn metrics_handler() -> impl IntoResponse {

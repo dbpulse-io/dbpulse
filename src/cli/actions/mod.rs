@@ -24,13 +24,13 @@ impl Action {
     ///
     /// Returns an error if the action fails to execute
     pub async fn execute(self) -> anyhow::Result<()> {
-        self.execute_with_options(crate::pulse::MonitorOptions::default())
+        self.execute_with_options(crate::pulse::MonitorControl::default())
             .await
     }
 
     pub(crate) async fn execute_with_options(
         self,
-        options: crate::pulse::MonitorOptions,
+        options: crate::pulse::MonitorControl,
     ) -> anyhow::Result<()> {
         run::execute(self, options).await
     }

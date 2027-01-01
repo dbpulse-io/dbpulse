@@ -1,3 +1,10 @@
+## Unreleased
+
+### Added
+
+* Send dbpulse metrics using Prometheus Remote Write with a durable,
+  bounded disk queue and optional OAuth client credentials.
+
 ## [0.13.0] - 2027-01-01
 
 ### Added

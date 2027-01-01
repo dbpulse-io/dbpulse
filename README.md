@@ -271,6 +271,94 @@ dbpulse --dsn "mysql://user:pass@tcp(db.example.com:3306)/dbpulse?sslmode=verify
 dbpulse --dsn "postgres://user:pass@tcp(db.example.com:5432)/dbpulse?sslmode=verify-full&sslrootcert=/etc/ssl/ca.crt&sslcert=/etc/ssl/client.crt&sslkey=/etc/ssl/client.key"
 ```
 
+### Prometheus remote write
+
+Set a full Remote Write 1.0 receiver URL, a persistent queue directory and an
+instance name unique within the destination. dbpulse samples its registry
+directly, using the probe interval by default (30 seconds). It continues to
+serve `/metrics`. For outbound-only monitoring, bind the local endpoint with
+`--listen 127.0.0.1`.
+
+```sh
+dbpulse --dsn 'valkey://tcp(127.0.0.1:6379)/0' --listen 127.0.0.1 \
+  --remote-write-url https://metrics.example.net/insert/42/prometheus/api/v1/write \
+  --remote-write-instance west-valkey --remote-write-queue-dir /var/lib/dbpulse/west-valkey
+```
+
+Prometheus uses `/api/v1/write` with `--web.enable-remote-write-receiver`.
+VictoriaMetrics Cluster accepts writes at vminsert as shown above. Cortex uses
+`/api/v1/push`; a trusted deployment can set `X-Scope-OrgID: <tenant>` in a
+file passed to `--remote-write-headers-file`. An authenticated gateway can set
+tenant routing. Use `--remote-write-job` (default `dbpulse`) and optional
+`--remote-write-client-id` to group installations in queries.
+
+#### Authentication
+
+For HTTPS, `--remote-write-ca-file` adds PEM roots to the platform trust store.
+For Basic authentication, set `--remote-write-username` and either
+`--remote-write-password-file` or `DBPULSE_REMOTE_WRITE_PASSWORD`. For Bearer
+authentication, use `--remote-write-bearer-token-file` or
+`DBPULSE_REMOTE_WRITE_BEARER_TOKEN`.
+
+For OAuth 2.0 client credentials, set `--remote-write-oauth-token-url`,
+`--remote-write-oauth-client-id`, and `--remote-write-oauth-client-secret-file`
+(or `DBPULSE_REMOTE_WRITE_OAUTH_CLIENT_SECRET`). Use
+`--remote-write-oauth-scope` for a space-separated list of scopes and
+`--remote-write-oauth-ca-file` to override the additional roots for the token
+endpoint. For example, a Permesi machine can request `metrics:write` and
+authenticate to its configured HTTPS token endpoint via `client_secret_basic`.
+dbpulse obtains and renews Bearer tokens, rereads the secret file at renewal and
+keeps queued samples on disk during token service outages. Use atomic file
+replacement for rotating credentials. OAuth token requests use HTTPS, and
+authenticated writes use HTTPS outside loopback. Each option has a corresponding
+`DBPULSE_REMOTE_WRITE_*` environment variable.
+
+#### Queue limits and monitoring
+
+| Option | Default |
+|---|---:|
+| `--remote-write-queue-max-bytes` | 268435456 (256 MiB) |
+| `--remote-write-sample-interval` | Probe interval in seconds |
+| `--remote-write-batch-samples` | 1000 |
+| `--remote-write-requests-per-second` | 4 |
+| `--remote-write-timeout` | 10 seconds |
+| `--remote-write-drain-timeout` | 2 seconds |
+
+Give each installation its own writable directory on a persistent local volume.
+For the packaged container, give UID/GID 65534 access to that volume. With the
+systemd template, a per-instance `StateDirectory=dbpulse/%i` provides a
+directory for the service user. Leave room for filesystem allocation rounding
+and metadata in addition to queue bytes. Size the quota from measured queue
+growth in bytes per second multiplied by the outage window you want to buffer.
+
+Each segment contains a captured snapshot split into requests of up to 1 MiB
+uncompressed. dbpulse syncs the file and directory before offering the data for
+delivery and persists acknowledgement progress before reclaiming it. The queue
+replays retained data in order after a restart. Filesystem and storage devices
+must honor sync operations for power-loss durability. An ambiguous
+acknowledgement can cause duplicate deliveries. Receiver age limits still
+apply to historical samples. At quota dbpulse evicts the oldest queued data and
+counts the drops. A snapshot that cannot fit the segment limit is counted and
+discarded. Keep the original queue to recover pending data after an endpoint,
+routing header, or series identity change, and use a separate directory for
+the new settings. Rotate credentials within the same destination tenant.
+
+Check `dbpulse_remote_write_queue_available`, `dbpulse_remote_write_queue_bytes`,
+`dbpulse_remote_write_pending_samples`,
+`dbpulse_remote_write_oldest_pending_age_seconds`, and
+`dbpulse_remote_write_last_success_timestamp_seconds` for delivery health.
+`dbpulse_remote_write_dropped_samples_total` counts known discarded samples
+and `dbpulse_remote_write_discard_events_total` includes events whose sample
+counts are unavailable. Segment commit and request latency histograms,
+failure reasons, and retries are available on `/metrics`. The probes continue
+while writing or delivering is blocked. Shutdown gives the sender a bounded
+opportunity to drain the existing queue.
+
+Run `just test-remote-write` to query samples written to disposable Prometheus,
+VictoriaMetrics Cluster, and Cortex receivers. On Linux, run
+`just bench-remote-write` to compare resource use at the default cadence with
+pull-only dbpulse and dbpulse plus vmagent.
+
 ### Environment variables
 
 All options also accept environment variables. For example, to spread
