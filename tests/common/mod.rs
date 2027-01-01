@@ -7,7 +7,7 @@ use std::{
     env,
     path::PathBuf,
     process::Command,
-    sync::atomic::{AtomicBool, Ordering},
+    sync::atomic::{AtomicBool, AtomicU32, Ordering},
 };
 use time::OffsetDateTime;
 use tokio::{
@@ -301,6 +301,55 @@ pub fn assert_version_and_uptime(db_label: &str, health: &HealthCheckResult) {
 pub const POSTGRES_URL: &str = "postgres://postgres:secret@127.0.0.1:5432/testdb";
 pub const MARIADB_URL: &str = "mysql://dbpulse:secret@127.0.0.1:3306/testdb";
 
+/// Progress of a concurrent dropper, shared with the test that runs the checks.
+#[derive(Default)]
+pub struct Drops {
+    stop: AtomicBool,
+    issued: AtomicU32,
+    finished: AtomicU32,
+}
+
+/// Run checks against a table that keeps being dropped, until one of them
+/// recovers. Returns the number of checks, or what went wrong.
+///
+/// A check retries once, so it survives one drop. A stalled server can let a
+/// second drop land on the retry, and that failure is expected. A failure with
+/// a single drop in its window is a bug.
+pub async fn check_until_recovered(
+    drops: &Drops,
+    recoveries: impl Fn() -> u64,
+    check: impl AsyncFn() -> anyhow::Result<HealthCheckResult>,
+) -> Result<u32, String> {
+    let budget = Duration::from_secs(60);
+    let started = Instant::now();
+    let mut checks = 0;
+    let outcome = loop {
+        if started.elapsed() >= budget {
+            break Err(format!(
+                "no check recovered from a drop within {budget:?} ({checks} checks, {} drops)",
+                drops.finished.load(Ordering::SeqCst)
+            ));
+        }
+        checks += 1;
+        let recovered = recoveries();
+        let finished = drops.finished.load(Ordering::SeqCst);
+        let result = check().await;
+        let landed = drops.issued.load(Ordering::SeqCst) - finished;
+        match result {
+            Ok(_) if recoveries() > recovered => break Ok(checks),
+            Ok(_) => {}
+            Err(error) if landed < 2 => {
+                break Err(format!(
+                    "check {checks} failed after {landed} drops: {error:#}"
+                ));
+            }
+            Err(error) => println!("check {checks} met {landed} drops: {error:#}"),
+        }
+    };
+    drops.stop.store(true, Ordering::SeqCst);
+    outcome
+}
+
 /// Repeatedly drop `table_name` from a separate connection until told to stop,
 /// imitating another dbpulse instance running its hourly DDL check against the
 /// shared table.
@@ -311,33 +360,37 @@ pub const MARIADB_URL: &str = "mysql://dbpulse:secret@127.0.0.1:3306/testdb";
 /// hardcoding it: check duration varies by an order of magnitude between a
 /// plain debug build and a coverage-instrumented one. Production drops are at
 /// most twice an hour, so back-to-back drops are not a case worth reproducing.
-pub async fn drop_postgres_table_until(table_name: &str, pause: Duration, stop: &AtomicBool) {
+pub async fn drop_postgres_table_until(table_name: &str, pause: Duration, drops: &Drops) {
     use sqlx::{Connection, PgConnection};
 
     let mut conn = PgConnection::connect(POSTGRES_URL)
         .await
         .expect("failed to open the interfering PostgreSQL connection");
-    while !stop.load(Ordering::Relaxed) {
+    while !drops.stop.load(Ordering::SeqCst) {
         sleep(pause).await;
         let sql = format!("DROP TABLE IF EXISTS {table_name}");
+        drops.issued.fetch_add(1, Ordering::SeqCst);
         let _ = sqlx::query(sqlx::AssertSqlSafe(sql))
             .execute(&mut conn)
             .await;
+        drops.finished.fetch_add(1, Ordering::SeqCst);
     }
 }
 
 /// MySQL/MariaDB counterpart of [`drop_postgres_table_until`].
-pub async fn drop_mysql_table_until(table_name: &str, pause: Duration, stop: &AtomicBool) {
+pub async fn drop_mysql_table_until(table_name: &str, pause: Duration, drops: &Drops) {
     use sqlx::{Connection, MySqlConnection};
 
     let mut conn = MySqlConnection::connect(MARIADB_URL)
         .await
         .expect("failed to open the interfering MariaDB connection");
-    while !stop.load(Ordering::Relaxed) {
+    while !drops.stop.load(Ordering::SeqCst) {
         sleep(pause).await;
         let sql = format!("DROP TABLE IF EXISTS {table_name}");
+        drops.issued.fetch_add(1, Ordering::SeqCst);
         let _ = sqlx::query(sqlx::AssertSqlSafe(sql))
             .execute(&mut conn)
             .await;
+        drops.finished.fetch_add(1, Ordering::SeqCst);
     }
 }

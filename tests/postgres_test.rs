@@ -9,10 +9,7 @@ use dbpulse::tls::{TlsConfig, TlsMode};
 use sqlx::{AssertSqlSafe, Connection, PgConnection};
 use std::fs::File;
 use std::process::{Child, Command, Stdio};
-use std::sync::{
-    Arc,
-    atomic::{AtomicBool, Ordering},
-};
+use std::sync::Arc;
 use std::time::Instant;
 use time::OffsetDateTime;
 use tokio::time::Duration;
@@ -468,61 +465,42 @@ async fn test_postgres_survives_concurrent_table_drop() {
     // varies by an order of magnitude across environments -- coverage builds
     // (-Cinstrument-coverage, codegen-units=1) run several times slower than a
     // normal debug build -- so a fixed cadence tuned on one machine is not safe.
-    let calibration = Instant::now();
+    // The first check also creates the table while the other tests start, so it
+    // can take ten times longer than the rest. Use the median of later checks.
     let _ = test_postgres_connection_with_table(POSTGRES_DSN, &table_name).await;
-    let check_time = calibration.elapsed();
+    let mut samples = Vec::new();
+    for _ in 0..5 {
+        let started = Instant::now();
+        let _ = test_postgres_connection_with_table(POSTGRES_DSN, &table_name).await;
+        samples.push(started.elapsed());
+    }
+    samples.sort();
+    let check_time = samples.into_iter().nth(2).expect("five samples");
     let pause = (check_time * 6).max(Duration::from_millis(400));
 
-    let before = dbpulse::metrics::TABLE_RECREATED
-        .with_label_values(&["postgres"])
-        .get();
-    let recovered = || {
+    // Run until the race is actually observed rather than for a fixed number of
+    // drops. A DROP usually waits for the in-flight check, then lands harmlessly
+    // in the gap between checks, so hitting the window is uncommon.
+    let drops = Arc::new(Drops::default());
+    let dropper_drops = Arc::clone(&drops);
+    let dropper_table = table_name.clone();
+    let dropper = tokio::spawn(async move {
+        drop_postgres_table_until(&dropper_table, pause, &dropper_drops).await;
+    });
+    let recoveries = || {
         dbpulse::metrics::TABLE_RECREATED
             .with_label_values(&["postgres"])
             .get()
-            - before
     };
-
-    // Run until the race is actually observed rather than for a fixed number of
-    // drops. On PostgreSQL a DROP needs ACCESS EXCLUSIVE and usually waits for
-    // the in-flight check, then lands harmlessly in the gap between checks, so
-    // hitting the window is uncommon; a fixed drop count would make this test
-    // flaky in one direction or slow in the other.
-    let stop = Arc::new(AtomicBool::new(false));
-    let dropper_stop = Arc::clone(&stop);
-    let dropper_table = table_name.clone();
-    let dropper = tokio::spawn(async move {
-        drop_postgres_table_until(&dropper_table, pause, &dropper_stop).await;
-    });
-
-    let budget = Duration::from_secs(60);
-    let started = Instant::now();
-    let mut failures = Vec::new();
-    let mut checks = 0_u32;
-    while recovered() == 0 && started.elapsed() < budget {
-        checks += 1;
-        if let Err(err) = test_postgres_connection_with_table(POSTGRES_DSN, &table_name).await {
-            failures.push(format!("{err:#}"));
-        }
-    }
-    stop.store(true, Ordering::Relaxed);
+    let outcome = check_until_recovered(&drops, recoveries, async || {
+        test_postgres_connection_with_table(POSTGRES_DSN, &table_name).await
+    })
+    .await;
     let _ = dropper.await;
-
-    let recoveries = recovered();
-    assert!(
-        failures.is_empty(),
-        "{} of {checks} checks failed while the table was being dropped: {failures:#?}",
-        failures.len()
-    );
-    assert!(
-        recoveries > 0,
-        "the drop never landed mid-check within {budget:?}, so the recovery path \
-         was not exercised ({checks} checks, check_time {check_time:?}, pause {pause:?})"
-    );
-    println!(
-        "{checks} checks in {:?}, {recoveries} recovered from a concurrent DROP, 0 failures",
-        started.elapsed()
-    );
+    match outcome {
+        Ok(checks) => println!("recovered from a concurrent DROP in check {checks}"),
+        Err(error) => panic!("{error} (check_time {check_time:?}, pause {pause:?})"),
+    }
 }
 
 /// Regression: the upsert must refresh `t2`, or the hourly cleanup deletes
