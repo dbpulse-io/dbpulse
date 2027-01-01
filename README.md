@@ -79,7 +79,7 @@ curl -fsS http://localhost:9300/metrics | grep '^dbpulse_pulse '
    A read-only backend returns a failed write check without attempting a write.
 3. **Verify writes.** Upsert a timestamp and UUID, then read the row back. In a
    separate transaction, update a row, roll back and verify the change is gone.
-   [Concurrent writers](#running-multiple-instances) can share the table.
+   [Concurrent writers](#shared-probe-table) can share the table.
 4. **Report.** Collect optional metadata, close the session and emit the result.
    Prometheus scrapes read the recorded metrics without triggering a database check.
 
@@ -551,7 +551,7 @@ Failed index creation, cleanup, count and drop operations increment
 `dbpulse_table_maintenance_errors_total`. These steps are best effort.
 Exhausting the overall deadline still fails the pulse.
 
-### Running multiple instances
+### Shared probe table
 
 All monitors on the same database share `dbpulse_rw`. Each chooses a random
 row ID from zero up to, but excluding, `--range`. A larger range reduces
@@ -596,23 +596,29 @@ The image supports both Linux architectures.
 - `linux/amd64` - x86_64 architecture
 - `linux/arm64` - ARM64 architecture (AWS Graviton, Apple Silicon, Raspberry Pi)
 
+To monitor multiple databases on one host, give each container its own name,
+DSN and published host port. For example, name them `dbpulse-postgres` and
+`dbpulse-valkey` and publish `-p 9300:9300` and `-p 9301:9300`, respectively.
+Both containers listen on port 9300 internally. See
+[Scrape multiple instances](#scrape-multiple-instances).
+
 ### Systemd service
 
 For the DEB or RPM package, create a system user and group named `dbpulse`
 before starting the service. The packages install the binary at `/usr/bin/dbpulse`.
 
+Save this template as `/etc/systemd/system/dbpulse@.service`.
+
 ```ini
 [Unit]
-Description=Database Pulse Monitor
+Description=Database Pulse Monitor (%i)
 After=network.target
 
 [Service]
 Type=simple
 User=dbpulse
 Group=dbpulse
-Environment="DBPULSE_DSN=postgres://monitor:secret@tcp(localhost:5432)/dbpulse?sslmode=verify-full&sslrootcert=/etc/ssl/certs/ca.crt"
-Environment="DBPULSE_INTERVAL=30"
-Environment="DBPULSE_PORT=9300"
+EnvironmentFile=/etc/dbpulse/%i.env
 ExecStart=/usr/bin/dbpulse
 Restart=always
 RestartSec=10
@@ -621,13 +627,54 @@ RestartSec=10
 WantedBy=multi-user.target
 ```
 
-Save to `/etc/systemd/system/dbpulse.service`, then:
+#### Running multiple instances
+
+Create one root-owned file with mode `0600` in `/etc/dbpulse` per database.
+The file name before `.env` is the name after `dbpulse@` in the service unit.
+Choose a distinct `DBPULSE_PORT` for each instance on the same listen address.
+
+Save the PostgreSQL settings in `/etc/dbpulse/postgres.env`.
+
+```ini
+DBPULSE_DSN="postgres://monitor:replace-me@tcp(127.0.0.1:5432)/dbpulse"
+DBPULSE_LISTEN=127.0.0.1
+DBPULSE_PORT=9300
+```
+
+Save the Valkey settings in `/etc/dbpulse/valkey.env`.
+
+```ini
+DBPULSE_DSN="valkey://tcp(127.0.0.1:6379)/0"
+DBPULSE_LISTEN=127.0.0.1
+DBPULSE_PORT=9301
+```
+
+Set the DSNs for your databases, including any [TLS settings](#tls-parameters).
+If you are replacing an existing `dbpulse.service`, disable and stop it before
+starting a template instance on the same port.
+
 ```sh
 sudo systemctl daemon-reload
-sudo systemctl enable dbpulse
-sudo systemctl start dbpulse
-sudo systemctl status dbpulse
+sudo systemctl enable --now dbpulse@postgres.service dbpulse@valkey.service
+sudo systemctl status dbpulse@postgres.service dbpulse@valkey.service
 ```
+
+After changing `valkey.env`, run `sudo systemctl restart dbpulse@valkey.service`.
+To follow its logs, run
+`sudo journalctl -u dbpulse@valkey.service -f`.
+
+### Scrape multiple instances
+
+Use the [example Prometheus configuration](grafana/prometheus.yml) to scrape
+both metrics ports under one `dbpulse` job. Each endpoint has a distinct
+`instance` label. The example uses loopback addresses for Prometheus running
+directly on the host. If Prometheus runs in a container or on another host,
+bind each monitor to an address Prometheus can reach and update the scrape targets.
+
+Query `up{job="dbpulse"}` to check that Prometheus can scrape both instances.
+Query `dbpulse_pulse{job="dbpulse"}` to see the database check result for each
+instance. In the [Grafana dashboard](grafana/README.md), select `dbpulse` under
+**Job**, then `postgres` or `valkey` under **Instance**.
 
 ## Development
 
