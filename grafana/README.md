@@ -61,13 +61,16 @@ The dashboard reads from top to bottom, from health to diagnostics.
 
 A read-only answer keeps `dbpulse_pulse` at 0 and has its own `read_only` status
 in `dbpulse_iterations_total`. **Pulse Success** leaves it out and **Failed
-Pulses** does not count it. dbpulse 0.12.1 and earlier report it as a failed pulse with
-a `query` error. Time without telemetry does not count in either direction.
+Pulses** does not count it. dbpulse 0.12.1 and earlier report it as a failed
+pulse with a `query` error. Time without telemetry does not count in either
+direction.
 
 Counts are differences between scrapes, so events before the first scrape of a
-new agent are missing, and a restart between two scrapes can hide events. **Pulse History** also reads the `up` series that
-Prometheus and VictoriaMetrics write for each scrape. Without `up`, it still
-shows lasting gaps but can miss a short one on a long time range.
+new agent are missing, and a restart between two scrapes can hide events. After
+a gap in telemetry, only events since the scrapes resumed count. **Pulse
+History** also reads the `up` series that Prometheus and VictoriaMetrics write
+for each scrape. Without `up`, it still shows lasting gaps but can miss a short
+one on a long time range.
 
 Each `job` and `instance` pair must identify one agent. If targets share both,
 for example across environments, give them distinct `instance` labels or use one
@@ -575,7 +578,8 @@ certificate. Valkey reads the certificate from the monitored connection.
 #### Database Check Stale
 ```yaml
 - alert: DatabaseCheckStale
-  expr: time() - dbpulse_last_success_timestamp_seconds > 300
+  # A read-only replica never completes a write check.
+  expr: time() - dbpulse_last_success_timestamp_seconds > 300 unless on (job, instance) dbpulse_database_readonly == 1
   for: 1m
   labels:
     severity: critical

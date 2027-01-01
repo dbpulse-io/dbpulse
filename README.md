@@ -397,7 +397,8 @@ dbpulse_tls_cert_expiry_days < 30 and dbpulse_tls_cert_expiry_days >= 0
     severity: warning
 
 - alert: NoRecentSuccess
-  expr: time() - dbpulse_last_success_timestamp_seconds > 300
+  # A read-only replica never completes a write check.
+  expr: time() - dbpulse_last_success_timestamp_seconds > 300 unless on (job, instance) dbpulse_database_readonly == 1
   for: 1m
   labels:
     severity: critical

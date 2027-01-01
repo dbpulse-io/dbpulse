@@ -279,6 +279,7 @@ def reliability():
         + attempts("a", "replication", success="0x120", error="0+1x120", timeout="0x120")
         # A Valkey replica refuses SET on every pulse. That is not a failure.
         + attempts("replica", "set", read_only="0+1x120", success="0x120", error="0x120", timeout="0x120")
+        + attempts("demoted", "set", read_only="0+1x60 60x59", success="0x120", error="0x60 0+1x59", timeout="0x120")
         + [series("dbpulse_pulse", "0x120", instance="replica")]
         + attempts("a", "drop", success="0x120", error="0x120", timeout="0x120")
         + [
@@ -288,8 +289,17 @@ def reliability():
             # Two slow old failures, a scrape gap, then one fast failure.
             series(f"{FAILURES}_count", "2x98 stale _x9 2x5 3x5", instance="returned", operation="get", status="error"),
             series(f"{FAILURES}_sum", "10x98 stale _x9 10x5 10.2x5", instance="returned", operation="get", status="error"),
-            # The first scrape of the agent already carries a TLS failure.
-            series("dbpulse_tls_connection_errors_total", "_x110 1x9", instance="fresh", error_type="handshake"),
+            series("dbpulse_pulse", "1x98 stale _x9 1x11", instance="returned"),
+            # The first scrape of the agent already carries a TLS failure, and a
+            # second one follows. Only the second is known to be recent.
+            series("dbpulse_tls_connection_errors_total", "_x110 1x4 2x4", instance="fresh", error_type="handshake"),
+            series("dbpulse_pulse", "_x110 0x9", instance="fresh"),
+            # Telemetry returns after a long gap with 500 old errors and one new.
+            series("dbpulse_tls_connection_errors_total", "500x5 stale _x103 500x5 501x4", instance="gap", error_type="handshake"),
+            series("dbpulse_pulse", "1x5 stale _x103 1x10", instance="gap"),
+            # An agent restarts after 500 errors and fails once much later.
+            series("dbpulse_tls_connection_errors_total", "500x50 stale _x48 1x20", instance="reborn", error_type="handshake"),
+            series("dbpulse_pulse", "1x120", instance="reborn"),
             # A replica: every pulse gets a read-only answer. A promotion halfway.
             series("dbpulse_iterations_total", "0+1x120", instance="replica", status="read_only"),
             series("dbpulse_iterations_total", "0x120", instance="replica", status="success"),
@@ -326,13 +336,18 @@ def reliability():
             'operation="replication", impact="Best effort"': 120,
         }, "a"),
         case(target(33), "59m", {'operation="get", status="error"': 0.2}, "returned"),
-        case(target(17), "59m", {'error_type="handshake"': 1}, "fresh"),
+        # increase() extrapolates one error to the edges of the window.
+        case(target(17), "59m", {'error_type="handshake"': 1.0625}, "fresh"),
+        case(target(17), "1h", {'error_type="handshake"': 1.1111}, "gap"),
+        case(target(17), "51m", {'error_type="handshake"': 1}, "reborn"),
         case(target(35), "1h", {"": 119}, "restarted"),
         case(target(38, "E"), "1h", {op("insert"): 5}, "a"),
         case(target(32), "30m", {'operation="replication", status="error"': 10}, "a"),
         case(target(38, "B"), "1h", {op("insert"): 0, op("replication"): 120}, "a"),
         case(target(38, "C"), "1h", {op("insert"): 0, op("replication"): 0}, "a"),
-        case(target(38, "D"), "1h", {op("set"): 0}, "replica"),
+        case(target(38, "D"), "1h", {}, "replica"),
+        # Half the range as a replica, then every write fails.
+        case(target(38, "D"), "1h", {op("set"): 100}, "demoted"),
         case(target(32), "30m", {op("none"): 0}, "replica"),
         case(target(32), "30m", {op("none"): 0}, "calm"),
         case(target(32), "30m", {}, "missing"),

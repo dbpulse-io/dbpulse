@@ -33,7 +33,7 @@
   of the process.
 * Export the TLS connection and certificate probe error counters at zero from
   startup, so `rate()` and `increase()` see the first error after a scrape.
-* Keep a promoted replica from looking down in a scrape taken during the update.
+* Keep a promoted replica from looking down in most scrapes taken during the update.
 * Report the PostgreSQL server address in `dbpulse_database_host_info` without
   the `/32` or `/128` network suffix. The `host` label changes once for TCP
   connections, so update any query or alert that filters on the old value.

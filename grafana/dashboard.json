@@ -4717,7 +4717,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "100 * sum by (operation) (increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\", status!~\"success|read_only\"}[$__range]))\n/ sum by (operation) (sum by (database, operation) (increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\"}[$__range])) > 0)",
+          "expr": "100 * sum by (operation) (increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\", status!~\"success|read_only\"}[$__range]))\n/ (sum by (operation) (increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\", status!=\"read_only\"}[$__range])) > 0)",
           "refId": "D",
           "instant": true,
           "range": false,
@@ -4729,7 +4729,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (operation) (((dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"} unless last_over_time(dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[6h] offset $__range)) or increase(dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[$__range])) > 0)\n/ sum by (operation) (((dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"} unless last_over_time(dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[6h] offset $__range)) or increase(dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[$__range])) > 0)",
+          "expr": "sum by (operation) (((dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"} and (count_over_time(dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[$__range]) < on (job, instance) group_left () max by (job, instance) (count_over_time(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}[$__range]))) unless last_over_time(dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[5m] offset $__range)) or increase(dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[$__range])) > 0)\n/ sum by (operation) (((dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"} and (count_over_time(dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[$__range]) < on (job, instance) group_left () max by (job, instance) (count_over_time(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}[$__range]))) unless last_over_time(dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[5m] offset $__range)) or increase(dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[$__range])) > 0)",
           "refId": "E",
           "instant": true,
           "range": false,
@@ -5972,7 +5972,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (operation, status) (((dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"} unless last_over_time(dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[6h] offset $window)) or increase(dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[$window])) > 0)\n/ sum by (operation, status) (((dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"} unless last_over_time(dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[6h] offset $window)) or increase(dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[$window])) > 0)",
+          "expr": "sum by (operation, status) (((dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"} and (count_over_time(dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[$window]) < on (job, instance) group_left () max by (job, instance) (count_over_time(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}[$window]))) unless last_over_time(dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[5m] offset $window)) or increase(dbpulse_operation_failure_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[$window])) > 0)\n/ sum by (operation, status) (((dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"} and (count_over_time(dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[$window]) < on (job, instance) group_left () max by (job, instance) (count_over_time(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}[$window]))) unless last_over_time(dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[5m] offset $window)) or increase(dbpulse_operation_failure_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[$window])) > 0)",
           "refId": "A",
           "instant": false,
           "range": true,
@@ -6657,7 +6657,7 @@
                 "uid": "${datasource}"
               },
               "editorMode": "code",
-              "expr": "sum by (error_type) ((dbpulse_tls_connection_errors_total{job=\"$job\", instance=\"$instance\"} unless last_over_time(dbpulse_tls_connection_errors_total{job=\"$job\", instance=\"$instance\"}[6h] offset $window)) or increase(dbpulse_tls_connection_errors_total{job=\"$job\", instance=\"$instance\"}[$window])) > 0\nor on () label_replace(0 * sum(increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\"}[$window])) and max(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}), \"error_type\", \"none\", \"\", \"\")",
+              "expr": "sum by (error_type) ((dbpulse_tls_connection_errors_total{job=\"$job\", instance=\"$instance\"} and (count_over_time(dbpulse_tls_connection_errors_total{job=\"$job\", instance=\"$instance\"}[$window]) < on (job, instance) group_left () max by (job, instance) (count_over_time(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}[$window]))) unless last_over_time(dbpulse_tls_connection_errors_total{job=\"$job\", instance=\"$instance\"}[5m] offset $window)) or increase(dbpulse_tls_connection_errors_total{job=\"$job\", instance=\"$instance\"}[$window])) > 0\nor on () label_replace(0 * sum(increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\"}[$window])) and max(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}), \"error_type\", \"none\", \"\", \"\")",
               "refId": "A",
               "instant": false,
               "range": true,
@@ -6790,7 +6790,7 @@
                 "uid": "${datasource}"
               },
               "editorMode": "code",
-              "expr": "sum by (database) (((dbpulse_tls_probe_tcp_connect_duration_seconds_sum{job=\"$job\", instance=\"$instance\"} unless last_over_time(dbpulse_tls_probe_tcp_connect_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[6h] offset 6h)) or increase(dbpulse_tls_probe_tcp_connect_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[6h])) > 0)\n/ sum by (database) (((dbpulse_tls_probe_tcp_connect_duration_seconds_count{job=\"$job\", instance=\"$instance\"} unless last_over_time(dbpulse_tls_probe_tcp_connect_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[6h] offset 6h)) or increase(dbpulse_tls_probe_tcp_connect_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[6h])) > 0)",
+              "expr": "sum by (database) (((dbpulse_tls_probe_tcp_connect_duration_seconds_sum{job=\"$job\", instance=\"$instance\"} and (count_over_time(dbpulse_tls_probe_tcp_connect_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[6h]) < on (job, instance) group_left () max by (job, instance) (count_over_time(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}[6h]))) unless last_over_time(dbpulse_tls_probe_tcp_connect_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[5m] offset 6h)) or increase(dbpulse_tls_probe_tcp_connect_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[6h])) > 0)\n/ sum by (database) (((dbpulse_tls_probe_tcp_connect_duration_seconds_count{job=\"$job\", instance=\"$instance\"} and (count_over_time(dbpulse_tls_probe_tcp_connect_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[6h]) < on (job, instance) group_left () max by (job, instance) (count_over_time(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}[6h]))) unless last_over_time(dbpulse_tls_probe_tcp_connect_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[5m] offset 6h)) or increase(dbpulse_tls_probe_tcp_connect_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[6h])) > 0)",
               "refId": "A",
               "instant": false,
               "range": true,
@@ -6802,7 +6802,7 @@
                 "uid": "${datasource}"
               },
               "editorMode": "code",
-              "expr": "sum by (database) (((dbpulse_tls_handshake_duration_seconds_sum{job=\"$job\", instance=\"$instance\"} unless last_over_time(dbpulse_tls_handshake_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[6h] offset 6h)) or increase(dbpulse_tls_handshake_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[6h])) > 0)\n/ sum by (database) (((dbpulse_tls_handshake_duration_seconds_count{job=\"$job\", instance=\"$instance\"} unless last_over_time(dbpulse_tls_handshake_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[6h] offset 6h)) or increase(dbpulse_tls_handshake_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[6h])) > 0)",
+              "expr": "sum by (database) (((dbpulse_tls_handshake_duration_seconds_sum{job=\"$job\", instance=\"$instance\"} and (count_over_time(dbpulse_tls_handshake_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[6h]) < on (job, instance) group_left () max by (job, instance) (count_over_time(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}[6h]))) unless last_over_time(dbpulse_tls_handshake_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[5m] offset 6h)) or increase(dbpulse_tls_handshake_duration_seconds_sum{job=\"$job\", instance=\"$instance\"}[6h])) > 0)\n/ sum by (database) (((dbpulse_tls_handshake_duration_seconds_count{job=\"$job\", instance=\"$instance\"} and (count_over_time(dbpulse_tls_handshake_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[6h]) < on (job, instance) group_left () max by (job, instance) (count_over_time(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}[6h]))) unless last_over_time(dbpulse_tls_handshake_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[5m] offset 6h)) or increase(dbpulse_tls_handshake_duration_seconds_count{job=\"$job\", instance=\"$instance\"}[6h])) > 0)",
               "refId": "B",
               "instant": false,
               "range": true,
@@ -6921,7 +6921,7 @@
                 "uid": "${datasource}"
               },
               "editorMode": "code",
-              "expr": "sum by (error_type) ((dbpulse_tls_cert_probe_errors_total{job=\"$job\", instance=\"$instance\"} unless last_over_time(dbpulse_tls_cert_probe_errors_total{job=\"$job\", instance=\"$instance\"}[6h] offset $window)) or increase(dbpulse_tls_cert_probe_errors_total{job=\"$job\", instance=\"$instance\"}[$window])) > 0\nor on () label_replace(0 * sum(increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\"}[$window])) and max(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}), \"error_type\", \"none\", \"\", \"\")",
+              "expr": "sum by (error_type) ((dbpulse_tls_cert_probe_errors_total{job=\"$job\", instance=\"$instance\"} and (count_over_time(dbpulse_tls_cert_probe_errors_total{job=\"$job\", instance=\"$instance\"}[$window]) < on (job, instance) group_left () max by (job, instance) (count_over_time(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}[$window]))) unless last_over_time(dbpulse_tls_cert_probe_errors_total{job=\"$job\", instance=\"$instance\"}[5m] offset $window)) or increase(dbpulse_tls_cert_probe_errors_total{job=\"$job\", instance=\"$instance\"}[$window])) > 0\nor on () label_replace(0 * sum(increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\"}[$window])) and max(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}), \"error_type\", \"none\", \"\", \"\")",
               "refId": "A",
               "instant": false,
               "range": true,

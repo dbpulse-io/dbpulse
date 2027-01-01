@@ -35,7 +35,7 @@ print_urls() {
             .[] | select(.ifname | test("^(docker[0-9]|podman[0-9]|br-[0-9a-f]{12}$|cni|veth|virbr)") | not)
             | .addr_info[] | select(.family == "inet") | .local')"
     fi
-    for address in $addresses; do
+    for address in ${addresses:-127.0.0.1}; do
         printf 'Grafana:    http://%s:3002%s\nPrometheus: http://%s:9092\n' \
             "$address" "$dashboard_path" "$address"
     done
