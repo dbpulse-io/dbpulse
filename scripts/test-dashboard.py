@@ -233,6 +233,15 @@ def states():
             series("dbpulse_database_host_info", "1x80", instance="shadowed", host="probe", exported_host="10.0.0.5"),
             series("dbpulse_database_version_info", "1x80", instance="shadowed", version="prod", exported_version="18.4"),
         ]
+        + [
+            series("dbpulse_database_host_info", "1x28 stale", instance="relabeling", host="before", exported_host="10.0.0.5"),
+            series("dbpulse_database_host_info", "_x28 1x50", instance="relabeling", host="after", exported_host="10.0.0.5"),
+            series("dbpulse_pulse", "1x80", instance="mixed"),
+            series(f"{FAILURES}_count", "2x20 3x60", instance="mixed", operation="get", status="error", environment="old"),
+            series(f"{FAILURES}_sum", "4x20 14x60", instance="mixed", operation="get", status="error", environment="old"),
+            series(f"{FAILURES}_count", "_x30 1x50", instance="mixed", operation="get", status="error", environment="new"),
+            series(f"{FAILURES}_sum", "_x30 0.2x50", instance="mixed", operation="get", status="error", environment="new"),
+        ]
         # A failover with an outage between the two servers.
         + [
             series("dbpulse_build_info", "1x80", instance="moved", version="0.12.1", sqlx_version="0.9.1",
@@ -268,13 +277,18 @@ def states():
     cases += [
         # The identity rows name the value, and end it when it is not reported.
         case(target(2, "B"), "10m", {'build="0.12.1 · SQLx 0.9.1 · redis-rs 1.8.6"': 1}, "moved"),
-        case(target(2, "C"), "10m", {'host="10.0.0.5"': 1}, "moved"),
+        case(target(2, "C"), "10m", {'server="10.0.0.5"': 1}, "moved"),
         case(target(2, "C"), "20m", {"": 0}, "moved"),
-        case(target(2, "C"), "30m", {'host="10.0.0.6"': 1}, "moved"),
+        case(target(2, "C"), "30m", {'server="10.0.0.6"': 1}, "moved"),
         case(target(2, "D"), "30m", {"": 0}, "moved"),
-        case(target(2, "C"), "10m", {'host="Multiple"': 2}, "rotating"),
-        case(target(2, "C"), "10m", {'host="10.0.0.5"': 1}, "shadowed"),
-        case(target(2, "D"), "10m", {'version="18.4"': 1}, "shadowed"),
+        case(target(2, "C"), "10m", {'server="Multiple"': 2}, "rotating"),
+        case(target(2, "C"), "10m", {'server="10.0.0.5"': 1}, "shadowed"),
+        case(target(2, "D"), "10m", {'release="18.4"': 1}, "shadowed"),
+        # Two target labels for one address are one address.
+        case(target(2, "C"), "20m", {'server="10.0.0.5"': 1}, "relabeling", interval="10m"),
+        # One 10 s failure on an old series and one 0.2 s failure on a new one.
+        case(target(33), "20m", {'operation="get", status="error"': 5.162}, "mixed", window="20m"),
+        case(target(38, "E"), "20m", {'operation="get"': 5.162}, "mixed", span="20m"),
         case(health, "38m", {"": 1}, "relabeled"),
         case(history, "38m", {"": 1}, "relabeled"),
         case(health, "38m", {"": 1}, "blip"),
