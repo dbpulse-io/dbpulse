@@ -6,8 +6,7 @@ pod=dbpulse-metrics-dev
 owner_label=io.dbpulse.metrics-dev
 image=localhost/dbpulse-metrics-dev
 grafana_url=http://127.0.0.1:3002
-prometheus_url=http://127.0.0.1:9092
-dashboard_url="$grafana_url/d/dbpulse-dashboard/dbpulse?var-datasource=dbpulse-prometheus&var-job=dbpulse&var-instance=postgres"
+dashboard_path="/d/dbpulse-dashboard/dbpulse?var-datasource=dbpulse-prometheus&var-job=dbpulse&var-instance=postgres"
 
 pod_exists() {
     local status=0
@@ -27,6 +26,21 @@ check_owner() {
     fi
 }
 
+print_urls() {
+    local addresses=127.0.0.1 address
+    if [[ "$listen" == 0.0.0.0 ]]; then
+        # The ports are bound on IPv4 only. Container bridges are not reachable
+        # from other machines.
+        addresses="$(ip -json -4 address show up | jq -r '
+            .[] | select(.ifname | test("^(docker|podman|br-|cni|veth|virbr)") | not)
+            | .addr_info[] | select(.family == "inet") | .local')"
+    fi
+    for address in $addresses; do
+        printf 'Grafana:    http://%s:3002%s\nPrometheus: http://%s:9092\n' \
+            "$address" "$dashboard_path" "$address"
+    done
+}
+
 wait_for_dashboard() {
     local query_url="$grafana_url/api/datasources/proxy/uid/dbpulse-prometheus/api/v1/query"
     local attempt
@@ -34,7 +48,7 @@ wait_for_dashboard() {
         if curl -fs --max-time 2 "$grafana_url/api/dashboards/uid/dbpulse-dashboard" >/dev/null &&
             curl -fsG --max-time 2 --data-urlencode 'query=dbpulse_pulse{job="dbpulse"}' "$query_url" |
                 jq -e '[.data.result[]? | select(.value[1] == "1") | .metric.instance] | sort == ["mariadb", "postgres", "valkey"]' >/dev/null; then
-            printf 'Grafana:    %s\nPrometheus: %s\n' "$dashboard_url" "$prometheus_url"
+            print_urls
             return
         fi
         sleep 2
