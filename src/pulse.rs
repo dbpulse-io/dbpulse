@@ -505,10 +505,11 @@ fn record_success(
         clear_write_metrics(database, labels);
         DB_READONLY.with_label_values(&[database]).set(1);
         PULSE.set(0);
+        // A replica refusing writes is an answer, not a fault. It gets its own
+        // status and no error, so success rates and error alerts skip it.
         ITERATIONS_TOTAL
-            .with_label_values(&[database, "error"])
+            .with_label_values(&[database, "read_only"])
             .inc();
-        DB_ERRORS.with_label_values(&[database, "query"]).inc();
     } else {
         DB_READONLY.with_label_values(&[database]).set(0);
         PULSE.set(1);
@@ -925,6 +926,22 @@ mod tests {
             &mut labels,
         );
         assert_eq!(DB_READONLY.with_label_values(&[database]).get(), 1);
+        let checks = |status| {
+            ITERATIONS_TOTAL
+                .with_label_values(&[database, status])
+                .get()
+        };
+        assert_eq!(
+            (checks("read_only"), checks("error"), checks("success")),
+            (1, 0, 0)
+        );
+        for error_type in crate::metrics::ERROR_TYPES {
+            assert_eq!(
+                DB_ERRORS.with_label_values(&[database, error_type]).get(),
+                0,
+                "a read-only answer is not a {error_type} error"
+            );
+        }
 
         record_success(
             database,

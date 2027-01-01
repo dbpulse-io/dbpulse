@@ -586,8 +586,17 @@ mod tests {
         let parse = anyhow::anyhow!("failed to extract certificate metadata from TLS stream");
         assert_eq!(classify_cert_probe_error(&parse), "parse");
 
+        let timeout = anyhow::anyhow!("TLS certificate probe timed out");
+        assert_eq!(classify_cert_probe_error(&timeout), "timeout");
+
         let unknown = anyhow::anyhow!("something else entirely");
         assert_eq!(classify_cert_probe_error(&unknown), "unknown");
+
+        // Startup pre-creates one counter per stage, so the lists must match.
+        assert_eq!(
+            crate::metrics::TLS_PROBE_ERROR_TYPES,
+            [&unreachable, &timeout, &handshake, &parse, &unknown].map(classify_cert_probe_error)
+        );
     }
 
     /// Regression: classification renders `{:#}`, so a cause wrapped by

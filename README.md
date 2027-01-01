@@ -135,7 +135,8 @@ connection time from **1.75 ms to 3.57 ms** across 18 samples per build.
 These numbers describe one fixture. Compare your deployment with its own baseline.
 
 - Import [dashboard.json](grafana/dashboard.json) and select a job and instance.
-  Compare the client build and server address around the time of the change.
+  Find the operation that moved in **Operation Duration Breakdown**, then check
+  the build and server annotations around the time of the change.
 - Check failed attempts and sample counts alongside successful latency.
   An operation that times out drops out of the success histogram.
 - Use `--detailed` to inspect an individual pulse. The [Grafana guide](grafana/README.md)
@@ -289,7 +290,7 @@ dbpulse exposes comprehensive Prometheus-compatible metrics on the `/metrics` en
 | `dbpulse_pulse` | Gauge | Binary health status (1=healthy, 0=unhealthy) |
 | `dbpulse_runtime` | Histogram | Total health check duration (seconds) |
 | `dbpulse_runtime_last_milliseconds` | Gauge | Duration of the most recent check, in milliseconds |
-| `dbpulse_iterations_total` | Counter | Total checks by status (success/error) |
+| `dbpulse_iterations_total` | Counter | Total checks by status (`success`, `read_only`, `error`) |
 | `dbpulse_last_success_timestamp_seconds` | Gauge | Unix timestamp of last successful check |
 | `dbpulse_database_readonly` | Gauge | Read-only mode indicator (1=read-only, 0=read-write) |
 | `dbpulse_database_host_info` | Gauge | Server address or hostname (labels: `database`, `host`). PostgreSQL reports the local address that accepted the connection, or `local` for Unix sockets. A floating IP can stay the same through a failover. |
@@ -357,7 +358,7 @@ dbpulse_pulse
 
 # Success rate
 rate(dbpulse_iterations_total{status="success"}[5m]) /
-  ignoring(status) sum without(status) (rate(dbpulse_iterations_total[5m])) * 100
+  ignoring(status) sum without(status) (rate(dbpulse_iterations_total{status!="read_only"}[5m])) * 100
 
 # P99 latency
 histogram_quantile(0.99, rate(dbpulse_runtime_bucket[1h]))
@@ -624,7 +625,9 @@ sudo systemctl status dbpulse
 Run `just metrics` to start the local Podman stack and open the provisioned
 Grafana dashboard at [127.0.0.1:3002](http://127.0.0.1:3002/). Run
 `just metrics-stop` to remove it. See the [Grafana development guide](grafana/README.md#local-dashboard-development)
-for prerequisites and dashboard controls.
+for prerequisites and dashboard controls. Run `just test-dashboard` after
+changing the dashboard, and `just test-sqlx-regression` to see it catch a real
+driver regression.
 
 ### Testing
 

@@ -239,5 +239,12 @@ async fn valkey_read_only_replica() {
     assert_eq!(pulse.get("read_only"), Some(&serde_json::Value::Bool(true)));
     let metrics = fetch_metrics(metrics_port).await.unwrap();
     assert!(metrics.contains("dbpulse_database_readonly{database=\"valkey\"} 1"));
+    for sample in [
+        "dbpulse_iterations_total{database=\"valkey\",status=\"read_only\"} 1",
+        "dbpulse_iterations_total{database=\"valkey\",status=\"error\"} 0",
+        "dbpulse_errors_total{database=\"valkey\",error_type=\"query\"} 0",
+    ] {
+        assert!(metrics.contains(sample), "missing `{sample}`");
+    }
     assert_eq!(common::extract_pulse(&metrics), Some(0));
 }

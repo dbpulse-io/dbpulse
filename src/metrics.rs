@@ -263,7 +263,10 @@ pub static ROWS_AFFECTED: LazyLock<IntCounterVec> = LazyLock::new(|| {
 
 pub static ITERATIONS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     register_int_counter_vec_with_registry!(
-        opts!("dbpulse_iterations_total", "Total monitoring iterations"),
+        opts!(
+            "dbpulse_iterations_total",
+            "Total monitoring iterations by outcome (success, read_only, error)"
+        ),
         &["database", "status"],
         &REGISTRY
     )
@@ -437,6 +440,16 @@ pub const ERROR_TYPES: [&str; 5] = [
     "query",
 ];
 
+/// Outcomes reported on `dbpulse_iterations_total`.
+pub const ITERATION_STATUSES: [&str; 3] = ["success", "read_only", "error"];
+
+/// Stages reported on `dbpulse_tls_cert_probe_errors_total`.
+///
+/// Pre-created for the same reason as [`ERROR_TYPES`]. Kept in sync with
+/// `queries::classify_cert_probe_error`, which a unit test there asserts.
+pub const TLS_PROBE_ERROR_TYPES: [&str; 5] =
+    ["connection", "timeout", "handshake", "parse", "unknown"];
+
 /// Operations reported on `dbpulse_table_maintenance_errors_total`.
 ///
 /// Pre-created at startup for the same reason as [`ERROR_TYPES`]: a counter
@@ -492,8 +505,10 @@ pub fn init(database: Option<&str>) {
     let Some(database) = database else {
         return;
     };
-    ITERATIONS_TOTAL.with_label_values(&[database, "success"]);
-    ITERATIONS_TOTAL.with_label_values(&[database, "error"]);
+    for status in ITERATION_STATUSES {
+        ITERATIONS_TOTAL.with_label_values(&[database, status]);
+    }
+    TLS_CONNECTION_ERRORS.with_label_values(&[database, "handshake"]);
     for error_type in ERROR_TYPES {
         DB_ERRORS.with_label_values(&[database, error_type]);
     }
@@ -505,6 +520,10 @@ pub fn init(database: Option<&str>) {
     if database != "valkey" {
         TABLE_RECREATED.with_label_values(&[database]);
         RW_ROW_CONTENTION.with_label_values(&[database]);
+        // Valkey reads the certificate from the monitored connection.
+        for error_type in TLS_PROBE_ERROR_TYPES {
+            TLS_CERT_PROBE_ERRORS.with_label_values(&[database, error_type]);
+        }
         for operation in TABLE_MAINTENANCE_OPERATIONS {
             if operation == "create_index" && database != "postgres" {
                 continue;
