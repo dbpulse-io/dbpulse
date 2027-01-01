@@ -27,6 +27,7 @@ const DATABASE: &str = "valkey";
 const DEFAULT_PORT: u16 = 6379;
 const PROBE_TTL_SECONDS: u8 = 60;
 const CLEANUP_BUDGET: Duration = Duration::from_millis(250);
+const SERVER_INFO_BUDGET: Duration = Duration::from_millis(250);
 
 trait Stream: AsyncRead + AsyncWrite + Send + Unpin {}
 impl<T: AsyncRead + AsyncWrite + Send + Unpin> Stream for T {}
@@ -156,35 +157,128 @@ pub(crate) async fn test_rw(dsn: &DSN, tls: &TlsConfig) -> Result<HealthCheckRes
     })
     .await?;
 
+    tokio::pin!(driver);
     let hold = CONNECTION_DURATION.start_timer();
     // Drive exactly one connection inside the check. Dropping the check also
     // drops the driver and socket, including when the outer deadline expires.
     let outcome = tokio::select! {
         biased;
         result = probe(&mut connection) => result,
-        () = driver => Err(anyhow::anyhow!("Valkey connection closed during probe")),
+        () = &mut driver => Err(anyhow::anyhow!("Valkey connection closed during probe")),
     };
-    hold.observe_duration();
-
     let read_only = match outcome {
-        Ok(()) => false,
+        Ok(()) => Ok(false),
         Err(error)
             if error
                 .downcast_ref::<CommandError>()
                 .is_some_and(|err| err.read_only) =>
         {
-            true
+            Ok(true)
         }
-        Err(error) => return Err(error),
+        Err(error) => Err(error),
     };
+    // The outcome is settled by now, so this cannot fail or delay the verdict
+    // beyond its own budget.
+    let mut info = ServerInfo::default();
+    if read_only.is_ok() {
+        tokio::select! {
+            biased;
+            () = fetch_server_info(&mut connection, &mut info) => {}
+            () = &mut driver => {}
+        }
+    }
+    hold.observe_duration();
+    let read_only = read_only?;
+
     Ok(HealthCheckResult {
-        version: String::new(),
-        db_host: None,
-        uptime_seconds: None,
+        version: info.version,
+        db_host: info.host,
+        uptime_seconds: info.uptime_seconds,
         tls_metadata,
         read_only,
         read_only_reason: read_only.then(|| "Valkey endpoint rejected writes as read-only".into()),
     })
+}
+
+/// Optional server details. Anything the server does not report stays empty.
+#[derive(Debug, Default, PartialEq, Eq)]
+struct ServerInfo {
+    version: String,
+    uptime_seconds: Option<i64>,
+    host: Option<String>,
+}
+
+impl ServerInfo {
+    /// Read `INFO server`. Valkey also reports the Redis version it is
+    /// compatible with, so its own version wins.
+    fn read_server(&mut self, reply: &str) {
+        let field = |name: &str| {
+            reply
+                .lines()
+                .filter_map(|line| line.split_once(':'))
+                .find_map(|(key, value)| (key == name).then(|| value.trim()))
+                .filter(|value| !value.is_empty())
+        };
+        self.version = field("valkey_version")
+            .or_else(|| field("redis_version"))
+            .map_or_else(String::new, str::to_owned);
+        self.uptime_seconds = field("uptime_in_seconds").and_then(|value| value.parse().ok());
+    }
+
+    /// Read `CLIENT INFO`. `laddr` is the server address that accepted this
+    /// connection, so it names the backend behind a proxy.
+    fn read_client(&mut self, reply: &str) {
+        self.host = reply
+            .split_whitespace()
+            .find_map(|field| field.strip_prefix("laddr="))
+            .and_then(|address| address.rsplit_once(':'))
+            .map(|(host, _port)| host.trim_matches(['[', ']']).to_owned())
+            .filter(|host| !host.is_empty());
+    }
+}
+
+async fn fetch_server_info(connection: &mut MultiplexedConnection, info: &mut ServerInfo) {
+    let _ = measure(DATABASE, "server_info", async {
+        timeout(remaining_budget(SERVER_INFO_BUDGET), async {
+            let reply = optional_reply(connection, "INFO", "server").await?;
+            info.read_server(&reply);
+            let reply = optional_reply(connection, "CLIENT", "INFO").await?;
+            info.read_client(&reply);
+            Ok::<_, anyhow::Error>(())
+        })
+        .await?
+    })
+    .await;
+}
+
+/// A server that refuses the command still answered. The minimal ACL user has
+/// no access to it and must not record a failure on every pulse.
+async fn optional_reply(
+    connection: &mut MultiplexedConnection,
+    command: &'static str,
+    argument: &str,
+) -> Result<String> {
+    match redis::cmd(command)
+        .arg(argument)
+        .query_async(connection)
+        .await
+    {
+        Ok(reply) => Ok(reply),
+        Err(error) if error.code().is_some() => Ok(String::new()),
+        Err(error) => Err(CommandError::new(command, &error).into()),
+    }
+}
+
+/// Cap optional work so that it ends before the deadline of the whole check.
+fn remaining_budget(limit: Duration) -> Duration {
+    CHECK_DEADLINE
+        .try_with(|deadline| {
+            deadline
+                .saturating_duration_since(Instant::now())
+                .saturating_sub(Duration::from_millis(25))
+        })
+        .unwrap_or(limit)
+        .min(limit)
 }
 
 async fn probe(connection: &mut MultiplexedConnection) -> Result<()> {
@@ -233,17 +327,9 @@ async fn probe(connection: &mut MultiplexedConnection) -> Result<()> {
     .await;
 
     // An interrupted cleanup leaves only this pulse's short-lived key.
-    let budget = CHECK_DEADLINE
-        .try_with(|deadline| {
-            deadline
-                .saturating_duration_since(Instant::now())
-                .saturating_sub(Duration::from_millis(25))
-        })
-        .unwrap_or(CLEANUP_BUDGET)
-        .min(CLEANUP_BUDGET);
     let _ = measure(DATABASE, "cleanup", async {
         timeout(
-            budget,
+            remaining_budget(CLEANUP_BUDGET),
             redis::cmd("DEL").arg(&key).query_async::<u64>(connection),
         )
         .await?
@@ -343,6 +429,53 @@ mod tests {
         .expect("scripted check finished")
     }
 
+    #[test]
+    fn server_details_come_from_info_and_client_info() {
+        let mut info = ServerInfo::default();
+        info.read_server(
+            "# Server\r\nredis_version:7.2.4\r\nserver_name:valkey\r\nvalkey_version:9.2.2\r\nuptime_in_seconds:42\r\n",
+        );
+        info.read_client("id=3 addr=10.0.0.9:51000 laddr=10.0.0.5:6379 fd=8 name= user=probe\n");
+        assert_eq!(
+            info,
+            ServerInfo {
+                version: "9.2.2".into(),
+                uptime_seconds: Some(42),
+                host: Some("10.0.0.5".into()),
+            }
+        );
+
+        info.read_server("redis_version:7.4.1\r\n");
+        info.read_client("id=3 addr=[::1]:51000 laddr=[::1]:6379 fd=8");
+        assert_eq!(info.version, "7.4.1");
+        assert_eq!(info.uptime_seconds, None);
+        assert_eq!(info.host.as_deref(), Some("::1"));
+
+        info.read_server("");
+        info.read_client("id=3 addr=10.0.0.9:51000 fd=8");
+        assert_eq!(info, ServerInfo::default());
+    }
+
+    #[tokio::test]
+    async fn stalled_server_info_ends_within_its_budget() {
+        // The peer stays open and never answers.
+        let (client, _server) = tokio::io::duplex(4096);
+        let settings = RedisConnectionInfo::default()
+            .set_protocol(ProtocolVersion::RESP2)
+            .set_skip_set_lib_name();
+        let (mut connection, driver) = MultiplexedConnection::new(&settings, client).await.unwrap();
+        let mut info = ServerInfo::default();
+        timeout(SERVER_INFO_BUDGET * 4, async {
+            tokio::select! {
+                () = fetch_server_info(&mut connection, &mut info) => {}
+                () = driver => panic!("the connection must outlive the request"),
+            }
+        })
+        .await
+        .expect("optional details are bounded");
+        assert_eq!(info, ServerInfo::default());
+    }
+
     #[tokio::test]
     async fn missing_or_wrong_value_fails_the_probe() {
         for read_back in [None, Some(false)] {
@@ -388,6 +521,7 @@ mod tests {
             ("probe:wrong-password", Some("authentication")),
             ("no-write:fixture-secret", Some("query")),
             ("no-cleanup:fixture-secret", None),
+            ("informed:fixture-secret", None),
         ] {
             let dsn =
                 dsn::parse(&format!("valkey://{credentials}@tcp(127.0.0.1:{port})/0")).unwrap();
@@ -401,6 +535,10 @@ mod tests {
             } else {
                 let health = result.expect("probe should succeed");
                 assert!(!health.read_only);
+                let informed = credentials.starts_with("informed");
+                assert_eq!(health.version == "9.2.2", informed);
+                assert_eq!(health.uptime_seconds.is_some(), informed);
+                assert_eq!(health.db_host.is_some(), informed);
             }
         }
     }

@@ -117,7 +117,13 @@ Omit the credentials for an anonymous fixture, such as
 `+ping +set +get +del ~dbpulse:*` after clearing its other
 commands and key patterns. For a database index other than 0, also allow
 `SELECT`. Use a dedicated ACL user. Valkey probes skip SQL tables, transactions
-and size metrics. For TLS, dbpulse reads certificate metadata from the
+and size metrics.
+
+To also report the server version, uptime and address, add `+info` and
+`+client|info`. Both are optional. Without them the values stay empty and the
+pulse stays healthy, but the server logs the refused commands in `ACL LOG`.
+The address is the one that accepted the connection, so it shows which server
+answers behind a proxy. For TLS, dbpulse reads certificate metadata from the
 connection used for the check.
 
 ## Investigate latency
@@ -293,7 +299,7 @@ dbpulse exposes comprehensive Prometheus-compatible metrics on the `/metrics` en
 | `dbpulse_iterations_total` | Counter | Total checks by status (`success`, `read_only`, `error`) |
 | `dbpulse_last_success_timestamp_seconds` | Gauge | Unix timestamp of last successful check |
 | `dbpulse_database_readonly` | Gauge | Read-only mode indicator (1=read-only, 0=read-write) |
-| `dbpulse_database_host_info` | Gauge | Server address or hostname (labels: `database`, `host`). PostgreSQL reports the local address that accepted the connection, or `local` for Unix sockets. A floating IP can stay the same through a failover. |
+| `dbpulse_database_host_info` | Gauge | Server address or hostname (labels: `database`, `host`). PostgreSQL reports the local address that accepted the connection, or `local` for Unix sockets. Valkey reports the local address that accepted the connection. A floating IP can stay the same through a failover. |
 | `dbpulse_database_version_info` | Gauge | Server version as a label (labels: `database`, `version`) |
 | `dbpulse_database_uptime_seconds` | Gauge | Server uptime in seconds |
 

@@ -7,6 +7,9 @@
 * Run `just test-dashboard` to validate the dashboard and replay incidents
   through its queries. Run `just test-sqlx-regression` to reproduce the SQLx
   0.9.0 connection regression against PostgreSQL and MariaDB over TLS.
+* Report the Valkey server version, uptime, and address when the ACL user has
+  the optional `+info` and `+client|info` permissions. The minimal user keeps
+  working without them.
 * Print the Grafana and Prometheus URLs for every IPv4 address of the machine,
   except container bridges, when running `just metrics 0.0.0.0`.
 

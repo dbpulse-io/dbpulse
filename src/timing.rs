@@ -31,7 +31,7 @@ pub(crate) fn operations(database: &str) -> impl Iterator<Item = &'static str> {
         "tls_probe",
         "close",
     ];
-    const VALKEY: &[&str] = &["connect", "ping", "set", "get", "cleanup"];
+    const VALKEY: &[&str] = &["connect", "ping", "set", "get", "cleanup", "server_info"];
     let operations = if database == "valkey" { VALKEY } else { SQL };
     operations
         .iter()

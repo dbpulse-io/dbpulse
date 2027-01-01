@@ -4681,7 +4681,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (operation, impact) (label_replace(\n  label_replace(\n    label_join(sum by (database, operation) (increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\"}[$__range])) > 0, \"key\", \"/\", \"database\", \"operation\"),\n    \"impact\", \"Fails pulse\", \"\", \"\"),\n  \"impact\", \"Best effort\", \"key\", \"[^/]+/(blocked_sessions|cleanup|create_index|table_rows|count|drop|table_size|database_size|tls_info|tls_probe|close)|mysql/replication\"))",
+          "expr": "sum by (operation, impact) (label_replace(\n  label_replace(\n    label_join(sum by (database, operation) (increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\"}[$__range])) > 0, \"key\", \"/\", \"database\", \"operation\"),\n    \"impact\", \"Fails pulse\", \"\", \"\"),\n  \"impact\", \"Best effort\", \"key\", \"[^/]+/(blocked_sessions|cleanup|create_index|table_rows|count|drop|table_size|database_size|tls_info|tls_probe|close)|mysql/replication|valkey/server_info\"))",
           "refId": "A",
           "instant": true,
           "range": false,
@@ -6950,7 +6950,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "description": "Server version from the last pulse. Not reported by Valkey, or after a check that ended in an error. Read-only checks still report it.",
+          "description": "Server version from the last pulse. Not reported by a Valkey user without the matching permission, or after a check that ended in an error. Read-only checks still report it.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -7021,7 +7021,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "description": "PostgreSQL reports the local address that accepted the connection, or `local` for a Unix socket. A floating IP can move to another server without changing it. MySQL and MariaDB report `@@hostname`. Not reported by Valkey, or after a check that ended in an error. Read-only checks still report it.",
+          "description": "PostgreSQL reports the local address that accepted the connection, or `local` for a Unix socket. A floating IP can move to another server without changing it. MySQL and MariaDB report `@@hostname`. Valkey reports the address that accepted the connection, and needs `+client|info`. Not reported by a Valkey user without the matching permission, or after a check that ended in an error. Read-only checks still report it.",
           "fieldConfig": {
             "defaults": {
               "color": {
@@ -7092,7 +7092,7 @@
             "type": "prometheus",
             "uid": "${datasource}"
           },
-          "description": "Time since the database server started. Not reported by Valkey, or after a check that ended in an error. Read-only checks still report it.",
+          "description": "Time since the database server started. Not reported by a Valkey user without the matching permission, or after a check that ended in an error. Read-only checks still report it.",
           "fieldConfig": {
             "defaults": {
               "color": {

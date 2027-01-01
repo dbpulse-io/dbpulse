@@ -83,8 +83,8 @@ five minutes and widens on ranges over a day, so that no pulse falls between
 two points. Choose a longer window when `--interval` exceeds a minute or two.
 Other windows are fixed and appear in the panel title or legend.
 
-For Valkey, look for `connect`, `ping`, `set`, `get` and `cleanup` in the
-operation panels. The SQL panels in the collapsed rows stay empty.
+For Valkey, look for `connect`, `ping`, `set`, `get`, `cleanup`
+and `server_info` in the operation panels. The SQL panels in the collapsed rows stay empty.
 
 ---
 

@@ -69,6 +69,20 @@ fn assert_operation(pulse: &serde_json::Value, operation: &str, status: &str) {
     );
 }
 
+fn assert_server_details(pulse: &serde_json::Value, metrics: &str) {
+    assert_eq!(
+        pulse.get("version").and_then(serde_json::Value::as_str),
+        Some("9.2.2")
+    );
+    for series in [
+        "dbpulse_database_version_info{database=\"valkey\",version=\"9.2.2\"} 1",
+        "dbpulse_database_uptime_seconds{database=\"valkey\"} ",
+        "dbpulse_database_host_info{database=\"valkey\",host=\"",
+    ] {
+        assert!(metrics.contains(series), "missing `{series}`");
+    }
+}
+
 #[tokio::test]
 #[ignore = "requires a Docker-compatible Testcontainers socket"]
 async fn valkey_authenticated_health_and_failures() {
@@ -96,6 +110,25 @@ async fn valkey_authenticated_health_and_failures() {
         }
     }
     peer.kill().await.unwrap();
+    // The minimal user may not run INFO. That is neither a failure nor a value.
+    let metrics = fetch_metrics(metrics_port).await.unwrap();
+    for name in ["version_info", "host_info", "uptime_seconds"] {
+        assert!(!metrics.contains(&format!("dbpulse_database_{name}{{")));
+    }
+    for status in ["error", "timeout"] {
+        assert!(metrics.contains(&format!(
+            "dbpulse_operation_attempts_total{{database=\"valkey\",operation=\"server_info\",status=\"{status}\"}} 0"
+        )));
+    }
+    let informed_port = pick_free_port();
+    let mut informed = monitor(
+        &format!("valkey://informed:fixture-secret@tcp(127.0.0.1:{port})/0"),
+        informed_port,
+    );
+    let record = read_pulse(&mut informed).await;
+    assert_operation(&record, "server_info", "success");
+    assert_server_details(&record, &fetch_metrics(informed_port).await.unwrap());
+    informed.kill().await.unwrap();
     assert!(wait_for_pulse_value(metrics_port, 1, Duration::from_secs(5)).await);
     container.stop().await.unwrap();
     assert!(wait_for_pulse_value(metrics_port, 0, Duration::from_secs(12)).await);
@@ -230,7 +263,7 @@ async fn valkey_read_only_replica() {
     let port = container.get_host_port_ipv4(6379.tcp()).await.unwrap();
     let metrics_port = pick_free_port();
     let mut child = monitor(
-        &format!("valkey://probe:fixture-secret@tcp(127.0.0.1:{port})/0"),
+        &format!("valkey://informed:fixture-secret@tcp(127.0.0.1:{port})/0"),
         metrics_port,
     );
     let pulse = read_pulse(&mut child).await;
@@ -249,5 +282,6 @@ async fn valkey_read_only_replica() {
         assert!(metrics.contains(sample), "missing `{sample}`");
     }
     assert!(!metrics.contains("dbpulse_operation_failure_duration_seconds_count"));
+    assert_server_details(&pulse, &metrics);
     assert_eq!(common::extract_pulse(&metrics), Some(0));
 }
