@@ -34,9 +34,9 @@ cargo install dbpulse --locked
 
 To install from this checkout, run `cargo install --path . --locked`.
 Run `dbpulse --version` to identify the installed build.
-The first [GitHub release](https://github.com/dbpulse-io/dbpulse/releases) from
-this repository will provide binaries for Linux (x86-64 and ARM64) and macOS
-(Apple Silicon).
+Each [GitHub release](https://github.com/dbpulse-io/dbpulse/releases) also
+provides static binaries and DEB and RPM packages for Linux (x86-64 and ARM64),
+a binary for macOS (Apple Silicon), and a `SHA256SUMS` file.
 
 For SQL engines, use a dedicated monitoring database and a user with
 [permission to manage the probe table](#database-permissions). dbpulse writes
@@ -120,11 +120,12 @@ commands and key patterns. For a database index other than 0, also allow
 and size metrics.
 
 To also report the server version and uptime, add `+info`. To report its
-address, add `+client|info`. Both are optional. Without them the values stay empty and the
-pulse stays healthy, but the server logs the refused commands in `ACL LOG`.
-The address is the one that accepted the connection on the server. Behind a
-proxy it names the backend only if the proxy forwards `CLIENT INFO`. For TLS, dbpulse reads certificate metadata from the
-connection used for the check.
+address, add `+client|info`. Both are optional. Without them the values stay
+empty and the pulse stays healthy, but the server logs the refused commands in
+`ACL LOG`. The address is the one that accepted the connection on the server.
+Behind a proxy it names the backend only if the proxy forwards `CLIENT INFO`.
+For TLS, dbpulse reads certificate metadata from the connection used for the
+check.
 
 ## Investigate latency
 
@@ -566,8 +567,8 @@ collisions. The ranges always overlap.
 
 ### Container image
 
-Container releases use `ghcr.io/dbpulse-io/dbpulse`. Once an image is published,
-pull it with Podman.
+Container releases use `ghcr.io/dbpulse-io/dbpulse`. Pull the latest image with
+Podman, or use a version tag to control upgrades.
 ```sh
 podman pull ghcr.io/dbpulse-io/dbpulse:latest
 ```

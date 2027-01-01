@@ -249,8 +249,13 @@ histogram_quantile(0.50, rate(dbpulse_runtime_bucket[1h]))
 dbpulse_database_version_info{database="postgres"}
 ```
 
+#### `dbpulse_database_host_info` (Gauge)
+**Labels:** `database` (postgres/mysql/valkey), `host`
+
+**Description:** Exposes the server address or hostname as a label with a constant value of `1`. **Pulse History** shows it over time.
+
 #### `dbpulse_database_uptime_seconds` (Gauge)
-**Description:** How long (in seconds) the database has been up (`pg_postmaster_start_time` or `SHOW GLOBAL STATUS LIKE 'Uptime'`).
+**Description:** How long (in seconds) the database has been up (`pg_postmaster_start_time`, `SHOW GLOBAL STATUS LIKE 'Uptime'`, or `uptime_in_seconds` from Valkey `INFO`).
 
 **Query Examples:**
 ```promql
@@ -266,7 +271,7 @@ dbpulse_database_uptime_seconds < 600
 ### Error Classification Metrics
 
 #### `dbpulse_errors_total` (Counter)
-**Labels:** `database` (postgres/mysql), `error_type`
+**Labels:** `database` (postgres/mysql/valkey), `error_type`
 
 **Error Types:**
 - `authentication` - Invalid credentials or authentication failures
@@ -296,7 +301,7 @@ rate(dbpulse_errors_total{error_type="connection"}[5m]) /
 ### Operation Performance Metrics
 
 #### `dbpulse_operation_duration_seconds` (Histogram)
-**Labels:** `database` (postgres/mysql), `operation`
+**Labels:** `database` (postgres/mysql/valkey), `operation`
 
 Successful operations include `connect`, `create_database`, `ping`,
 `session_setup`, `server_info`, `replication`, `blocked_sessions`, `create_table`,
@@ -393,7 +398,7 @@ sum(rate(dbpulse_iterations_total[5m]))
 ```
 
 #### `dbpulse_last_success_timestamp_seconds` (Gauge)
-**Labels:** `database` (postgres/mysql)
+**Labels:** `database` (postgres/mysql/valkey)
 
 **Description:** Unix timestamp of last successful health check
 
@@ -461,7 +466,7 @@ increase(dbpulse_panics_recovered_total[24h])
 ```
 
 #### `dbpulse_database_readonly` (Gauge)
-**Labels:** `database` (postgres/mysql)
+**Labels:** `database` (postgres/mysql/valkey)
 
 **Description:** Database read-only status
 - `1` = Database in read-only mode (recovery/replica)
@@ -502,7 +507,7 @@ histogram_quantile(0.99,
 ```
 
 #### `dbpulse_tls_connection_errors_total` (Counter)
-**Labels:** `database` (postgres/mysql), `error_type` (handshake)
+**Labels:** `database` (postgres/mysql/valkey), `error_type` (handshake)
 
 **Description:** TLS-specific connection errors
 
@@ -516,7 +521,7 @@ sum by (database) (rate(dbpulse_tls_connection_errors_total[5m]))
 ```
 
 #### `dbpulse_tls_info` (Gauge)
-**Labels:** `database` (postgres/mysql), `version` (TLSv1.2/TLSv1.3), `cipher`
+**Labels:** `database` (postgres/mysql/valkey), `version` (TLSv1.2/TLSv1.3), `cipher`
 
 **Description:** TLS connection information (value always `1`)
 
@@ -530,7 +535,7 @@ sum by (version) (dbpulse_tls_info)
 ```
 
 #### `dbpulse_tls_cert_expiry_days` (Gauge)
-**Labels:** `database` (postgres/mysql)
+**Labels:** `database` (postgres/mysql/valkey)
 
 **Description:** Days until TLS certificate expiration (negative if expired). Available with TLS on PostgreSQL and MySQL/MariaDB.
 
@@ -560,6 +565,18 @@ For PostgreSQL, MySQL, and MariaDB, a separate TLS probe reads the server
 certificate. Valkey reads the certificate from the monitored connection.
 
 ---
+
+### Other Metrics
+
+| Metric | Type | Description |
+| --- | --- | --- |
+| `dbpulse_runtime_last_milliseconds` | Gauge | Duration of the most recent check |
+| `dbpulse_database_size_bytes` | Gauge | Total size of the monitoring database |
+| `dbpulse_replication_lag_seconds` | Gauge | Replica delay. Absent on a primary |
+| `dbpulse_blocked_sessions` | Gauge | Sessions waiting on a lock |
+| `dbpulse_rw_row_contention_total` | Counter | Times the probe row was missing or overwritten at read-back |
+| `dbpulse_table_maintenance_errors_total` | Counter | Failed best-effort maintenance by `operation` |
+| `dbpulse_tls_cert_probe_errors_total` | Counter | Failed certificate probes by `error_type` |
 
 ## Alert Rules
 
