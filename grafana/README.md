@@ -67,7 +67,8 @@ direction.
 
 Counts are differences between scrapes, so events before the first scrape of a
 new agent are missing, and a restart between two scrapes can hide events. After
-a gap in telemetry, only events since the scrapes resumed count. **Pulse
+a gap in telemetry, a difference covers the whole gap if it started inside the
+window and only the time since scrapes resumed if it started before. **Pulse
 History** also reads the `up` series that Prometheus and VictoriaMetrics write
 for each scrape. Without `up`, it still shows lasting gaps but can miss a short
 one on a long time range.
@@ -105,7 +106,8 @@ and `server_info` in the operation panels. The SQL panels in the collapsed rows 
    check network latency, database load and blocked sessions. The **premium**
    legend entry is connect minus ping. It covers TCP, TLS, authentication and
    driver work together and measures none of them directly.
-4. Look for annotations at the start of the shift. They mark a dbpulse or
+4. Look for a mark at the start of the shift. **Pulse History** names the build,
+   server address and server version before and after it. Marks show a dbpulse or
    library upgrade, a database version change, and a new server address. An
    annotation needs the previous value within the preceding 17 minutes, so a
    longer outage hides the change, and a rollback within that time is missed.

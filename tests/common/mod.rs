@@ -309,12 +309,20 @@ pub struct Drops {
     finished: AtomicU32,
 }
 
+/// PostgreSQL and MySQL codes for a table that does not exist.
+fn is_missing_table(error: &anyhow::Error) -> bool {
+    error
+        .downcast_ref::<sqlx::Error>()
+        .and_then(|error| error.as_database_error()?.code())
+        .is_some_and(|code| matches!(&*code, "42P01" | "42S02"))
+}
+
 /// Run checks against a table that keeps being dropped, until one of them
 /// recovers. Returns the number of checks, or what went wrong.
 ///
 /// A check retries once, so it survives one drop. A stalled server can let a
-/// second drop land on the retry, and that failure is expected. A failure with
-/// a single drop in its window is a bug.
+/// second drop land on the retry, and a missing table is then expected. Any other
+/// error, or a failure with a single drop in its window, is a bug.
 pub async fn check_until_recovered(
     drops: &Drops,
     recoveries: impl Fn() -> u64,
@@ -338,7 +346,7 @@ pub async fn check_until_recovered(
         match result {
             Ok(_) if recoveries() > recovered => break Ok(checks),
             Ok(_) => {}
-            Err(error) if landed < 2 => {
+            Err(error) if landed < 2 || !is_missing_table(&error) => {
                 break Err(format!(
                     "check {checks} failed after {landed} drops: {error:#}"
                 ));

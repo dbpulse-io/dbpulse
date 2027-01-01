@@ -7,6 +7,9 @@
 * Run `just test-dashboard` to validate the dashboard and replay incidents
   through its queries. Run `just test-sqlx-regression` to reproduce the SQLx
   0.9.0 connection regression against PostgreSQL and MariaDB over TLS.
+* Show the dbpulse build, server address, and server version over time in
+  **Pulse History**. Marks for upgrades and failovers are always on, on that
+  panel and the latency panels.
 * Report the Valkey server version, uptime, and address when the ACL user has
   the optional `+info` and `+client|info` permissions. The minimal user keeps
   working without them.

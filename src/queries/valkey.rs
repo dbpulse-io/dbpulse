@@ -15,7 +15,7 @@ use dsn::DSN;
 use redis::{
     ErrorKind, ProtocolVersion, RedisConnectionInfo, RedisError, aio::MultiplexedConnection,
 };
-use std::{fmt, time::Duration};
+use std::{fmt, net::IpAddr, time::Duration};
 use tokio::{
     io::{AsyncRead, AsyncWrite},
     net::TcpStream,
@@ -219,10 +219,14 @@ impl ServerInfo {
                 .find_map(|(key, value)| (key == name).then(|| value.trim()))
                 .filter(|value| !value.is_empty())
         };
+        // These become label values, so accept only what a server would send.
         self.version = field("valkey_version")
             .or_else(|| field("redis_version"))
+            .filter(|version| version.len() <= 64 && version.chars().all(|c| c.is_ascii_graphic()))
             .map_or_else(String::new, str::to_owned);
-        self.uptime_seconds = field("uptime_in_seconds").and_then(|value| value.parse().ok());
+        self.uptime_seconds = field("uptime_in_seconds")
+            .and_then(|value| value.parse().ok())
+            .filter(|uptime| *uptime >= 0);
     }
 
     /// Read `CLIENT INFO`. `laddr` is the server address that accepted this
@@ -232,8 +236,8 @@ impl ServerInfo {
             .split_whitespace()
             .find_map(|field| field.strip_prefix("laddr="))
             .and_then(|address| address.rsplit_once(':'))
-            .map(|(host, _port)| host.trim_matches(['[', ']']).to_owned())
-            .filter(|host| !host.is_empty());
+            .and_then(|(host, _port)| host.trim_matches(['[', ']']).parse::<IpAddr>().ok())
+            .map(|host| host.to_string());
     }
 }
 
@@ -251,8 +255,8 @@ async fn fetch_server_info(connection: &mut MultiplexedConnection, info: &mut Se
     .await;
 }
 
-/// A server that refuses the command still answered. The minimal ACL user has
-/// no access to it and must not record a failure on every pulse.
+/// A server that denies or does not know the command still answered. The minimal
+/// ACL user has no access to it and must not record a failure on every pulse.
 async fn optional_reply(
     connection: &mut MultiplexedConnection,
     command: &'static str,
@@ -264,7 +268,7 @@ async fn optional_reply(
         .await
     {
         Ok(reply) => Ok(reply),
-        Err(error) if error.code().is_some() => Ok(String::new()),
+        Err(error) if matches!(error.code(), Some("NOPERM" | "ERR")) => Ok(String::new()),
         Err(error) => Err(CommandError::new(command, &error).into()),
     }
 }
@@ -450,6 +454,13 @@ mod tests {
         assert_eq!(info.version, "7.4.1");
         assert_eq!(info.uptime_seconds, None);
         assert_eq!(info.host.as_deref(), Some("::1"));
+
+        info.read_server(&format!(
+            "valkey_version:{}\r\nuptime_in_seconds:-42\r\n",
+            "9".repeat(4096)
+        ));
+        info.read_client("laddr=not-an-address:6379");
+        assert_eq!(info, ServerInfo::default());
 
         info.read_server("");
         info.read_client("id=3 addr=10.0.0.9:51000 fd=8");

@@ -225,6 +225,12 @@ def states():
         # The same job and instance scraped in two environments.
         + pulse("twice", "1x80", "0x80", environment="a")
         + pulse("twice", "1x80", "0x80", environment="b")
+        # A failover with an outage between the two servers.
+        + [
+            series("dbpulse_build_info", "1x80", instance="moved", version="0.12.1", sqlx_version="0.9.1"),
+            series("dbpulse_database_host_info", "1x30 stale", instance="moved", database="postgres", host="10.0.0.5"),
+            series("dbpulse_database_host_info", "_x50 1x30", instance="moved", database="postgres", host="10.0.0.6"),
+        ]
         # A target label named like ours, so Prometheus renames ours.
         + [
             series(name, values, instance="relabeled", database="reporting", **labels)
@@ -251,6 +257,12 @@ def states():
         }.items()
     ]
     cases += [
+        # The identity rows name the value, and end it when it is not reported.
+        case(target(2, "B"), "10m", {'build="0.12.1 · SQLx 0.9.1"': 1}, "moved"),
+        case(target(2, "C"), "10m", {'host="10.0.0.5"': 1}, "moved"),
+        case(target(2, "C"), "20m", {"": 0}, "moved"),
+        case(target(2, "C"), "30m", {'host="10.0.0.6"': 1}, "moved"),
+        case(target(2, "D"), "30m", {"": 0}, "moved"),
         case(health, "38m", {"": 1}, "relabeled"),
         case(history, "38m", {"": 1}, "relabeled"),
         case(health, "38m", {"": 1}, "blip"),
@@ -281,6 +293,9 @@ def reliability():
         + attempts("replica", "set", read_only="0+1x120", success="0x120", error="0x120", timeout="0x120")
         + attempts("demoted", "set", read_only="0+1x60 60x59", success="0x120", error="0x60 0+1x59", timeout="0x120")
         + [series("dbpulse_pulse", "0x120", instance="replica")]
+        + [series(ATTEMPTS, "0+1x120", instance="relabeled", database="reporting", exported_database=engine,
+                  operation=operation, status="success")
+           for engine, operation in (("mysql", "replication"), ("postgres", "replication"), ("valkey", "server_info"))]
         + attempts("a", "drop", success="0x120", error="0x120", timeout="0x120")
         + [
             series("dbpulse_pulse", "1x120", instance="a"),
@@ -335,6 +350,11 @@ def reliability():
             'operation="insert", impact="Fails pulse"': 120,
             'operation="replication", impact="Best effort"': 120,
         }, "a"),
+        case(target(38), "1h", {
+            'operation="replication", impact="Best effort"': 120,
+            'operation="replication", impact="Fails pulse"': 120,
+            'operation="server_info", impact="Best effort"': 120,
+        }, "relabeled"),
         case(target(33), "59m", {'operation="get", status="error"': 0.2}, "returned"),
         # increase() extrapolates one error to the edges of the window.
         case(target(17), "59m", {'error_type="handshake"': 1.0625}, "fresh"),
