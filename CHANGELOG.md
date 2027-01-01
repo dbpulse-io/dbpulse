@@ -1,7 +1,36 @@
 ## Unreleased
 
+### Added
+
+* Compare every operation with its 24-hour baseline in the Grafana dashboard.
+  The new regression table uses the same limits as the packaged alert.
+* Run `just test-dashboard` to validate the dashboard and replay incidents
+  through its queries. Run `just test-sqlx-regression` to reproduce the SQLx
+  0.9.0 connection regression against PostgreSQL and MariaDB over TLS.
+* Print the Grafana and Prometheus URLs for every IPv4 address of the machine
+  when running `just metrics 0.0.0.0`.
+
+### Changed
+
+* Count checks answered by a read-only server as `status="read_only"` in
+  `dbpulse_iterations_total` instead of `status="error"`, and stop adding a
+  `query` error to `dbpulse_errors_total` for them. `dbpulse_pulse` stays 0.
+  Update alerts that rely on either counter to detect a read-only server to use
+  `dbpulse_database_readonly`, and exclude `read_only` from the total in
+  success rate queries.
+* Reorganize the Grafana dashboard around health, operation performance,
+  connection analysis, and reliability. **Operation Duration Breakdown** is
+  back as the main panel. TLS, database, and agent details are collapsed rows.
+  Panel links that use the IDs of the removed panels need an update.
+* Show read-only servers and missing telemetry as their own states in the
+  dashboard instead of reporting them as down or leaving them blank.
+
 ### Fixed
 
+* Count dashboard errors over the selected time range instead of the lifetime
+  of the process.
+* Export the TLS connection and certificate probe error counters at zero from
+  startup, so `rate()` and `increase()` see the first error.
 * Report the PostgreSQL server address in `dbpulse_database_host_info` without
   the `/32` or `/128` network suffix. The `host` label changes once for TCP
   connections, so update any query or alert that filters on the old value.

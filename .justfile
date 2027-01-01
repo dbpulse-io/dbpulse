@@ -11,6 +11,7 @@ test: clippy fmt-check
   @bash scripts/test-release-bump.sh
   @bash scripts/test-release-develop.sh
   @bash scripts/test-release-version.sh
+  @just test-dashboard
   @echo "🧪 Running integration tests..."
   @just test-integration
   @echo "🧪 Running TLS tests..."
@@ -81,6 +82,14 @@ metrics listen="127.0.0.1":
 # Remove the local metrics stack and its disposable data
 metrics-stop:
   @bash scripts/metrics-dev.sh stop
+
+# Validate the dashboard and replay incidents through its queries
+test-dashboard:
+  @python3 scripts/test-dashboard.py
+
+# Show the SQLx 0.9.0 connection regression in the dashboard. Modes: run, keep, stop
+test-sqlx-regression mode="run":
+  @bash scripts/test-sqlx-regression.sh {{quote(mode)}}
 
 _release-bump-metadata version:
     @bash .github/scripts/changelog.sh release {{quote(version)}}

@@ -55,6 +55,10 @@ The GitHub repository is `dbpulse-io/dbpulse`.
   scrapes the probes and loads the alert rules. The dashboard reloads JSON
   edits. Run `just metrics-stop` to remove the disposable pod and data, then
   start again after changing Rust code. See the [dashboard guide](grafana/README.md#local-dashboard-development).
+- Run `just test-dashboard` after editing the dashboard. It replays incidents
+  through the dashboard's own queries and also runs in CI. Run
+  `just test-sqlx-regression` to compare real builds on SQLx 0.9.0 and the
+  locked version. See the [dashboard tests](grafana/README.md#test-the-dashboard).
 - The scratch image consumes staged static binaries under
   `bin/<architecture>/dbpulse`. Use `cargo build --release --locked` for a
   native build or `just build-musl` for the local x86-64 musl build. Release CI

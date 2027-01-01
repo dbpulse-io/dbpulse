@@ -21,9 +21,9 @@ Panels that depend on TLS or historical samples need those inputs.
 Run `just metrics-stop` to remove the pod and its disposable data. Stop and
 start the stack to rebuild the probes after a Rust code change.
 
-For workstation access, run `just metrics 0.0.0.0` on the VM. Open
-`http://<vm-ip>:3002/` for Grafana or `http://<vm-ip>:9092/` for Prometheus.
-This binds both services to all IPv4 interfaces. Use a trusted network because
+For workstation access, run `just metrics 0.0.0.0` on the VM. It prints the
+Grafana and Prometheus URLs for every IPv4 address of the VM, such as its LAN
+and VPN addresses. This binds both services to all IPv4 interfaces. Use a trusted network because
 the development stack allows anonymous access. If the pod is already running,
 run `just metrics-stop` before changing the listen address.
 
@@ -35,47 +35,93 @@ run `just metrics-stop` before changing the listen address.
 4. Select your Prometheus datasource
 5. Click Import
 
-## Quick Start
+## Layout
 
-The dashboard provides comprehensive monitoring of database health, performance, and operational metrics:
+The dashboard reads from top to bottom, from health to diagnostics.
 
-- **Health Status** - Real-time database availability
-- **Performance Metrics** - Latency breakdown by operation
-- **Error Tracking** - Detailed error classification
-- **Connection Monitoring** - Active connections and lifecycle
-- **Resource Usage** - Table size and row count tracking
-- **TLS Security** - Handshake performance and error tracking
+| Row | Question it answers |
+| --- | --- |
+| **Overview** | Is the database operational, and was it during this time range? |
+| **Operation Performance** | Which operation is slow, and is that unusual? |
+| **Connection Analysis** | Is opening a session slower than using one? |
+| **Reliability** | What fails, how often, and how long does each failure take? |
+| **TLS & Security** (collapsed) | Which protocol, cipher, and certificate are in use? |
+| **Database Details** (collapsed) | What does the server report about itself? |
+| **Agent Diagnostics** (collapsed) | Which dbpulse build and libraries produced this data? |
+
+### Health states
+
+| State | Meaning |
+| --- | --- |
+| UP | The last pulse passed. |
+| DOWN | The last pulse failed. |
+| READ-ONLY | The server answers and refuses writes. Expected on a replica. |
+| STARTING | The agent runs and has not finished its first pulse. |
+| NO TELEMETRY | Nothing was scraped, so the database state is unknown. |
+
+A read-only answer keeps `dbpulse_pulse` at 0 and has its own `read_only` status
+in `dbpulse_iterations_total`. **Pulse Success** leaves it out and **Failed
+Pulses** does not count it. dbpulse 0.12.1 and earlier report it as a failed pulse with
+a `query` error. Time without telemetry does not count in either direction.
+
+Counts are differences between scrapes, so events before the first scrape of a
+new agent are missing, and a restart between two scrapes can hide events. **Pulse History** also reads the `up` series that
+Prometheus and VictoriaMetrics write for each scrape. Without `up`, it still
+shows lasting gaps but can miss a short one on a long time range.
+
+Each `job` and `instance` pair must identify one agent. If targets share both,
+for example across environments, give them distinct `instance` labels or use one
+datasource per environment. Otherwise the panels combine them.
+
+### Averaging windows
+
+**Mean window** sets the averaging window of the trend panels. **Auto** uses
+five minutes and widens on ranges over a day, so that no pulse falls between
+two points. Choose a longer window when `--interval` exceeds a minute or two.
+Other windows are fixed and appear in the panel title or legend.
+
+For Valkey, look for `connect`, `ping`, `set`, `get` and `cleanup` in the
+operation panels. The SQL panels in the collapsed rows stay empty.
 
 ---
 
-The **SQL Details** row contains server metadata, replication lag and table
-metrics. For Valkey, use the main health and latency panels and look for
-`connect`, `ping`, `set`, `get` and `cleanup` in the operation panels.
-
 ## Investigate a latency change
 
-1. Compare **Fresh Connection vs Ping**. Every pulse opens a new
+1. Find the line that moved in **Operation Duration Breakdown**. Click its
+   legend entry to isolate it. A step in `connect` with flat queries points at
+   the connection path. A step everywhere points at the network or the server.
+2. Read **Performance Regressions** for the size of the change. It compares the
+   last 15 minutes with the preceding 24 hours, excluding those 15 minutes.
+   **Regression** means over 2× and more than 10 ms slower. **Low samples**
+   means fewer than 10 recent or 120 baseline observations. The baseline rolls,
+   so a sustained regression is absorbed within about a day and then reads as
+   **Normal**. Use the breakdown over a longer range to find older steps.
+3. Compare **Fresh Connection vs Ping**. Every pulse opens a new
    connection and times `SELECT 1` on SQL or `PING` on Valkey. If only `connect` increases,
    check authentication, DNS, TLS and driver changes. If both rise, also
-   check network latency, database load and blocked sessions.
-2. Check **Client Build**. For SQL endpoints, expand **SQL Details** and check
-   **Server Address**. The orange annotation marks
-   a build series absent one minute earlier. It can also appear after a scrape
-   gap. `dbpulse_build_info` includes `version`, `sqlx_version`, `tokio_version`,
-   `redis_version`, `rustls_version`, `aws_lc_rs_version` and `target`. An unavailable or ambiguous dependency
-   version appears as `unknown`. PostgreSQL sets the `host` label to the local
+   check network latency, database load and blocked sessions. The **premium**
+   legend entry is connect minus ping. It covers TCP, TLS, authentication and
+   driver work together and measures none of them directly.
+4. Look for annotations at the start of the shift. They mark a dbpulse or
+   library upgrade, a database version change, and a new server address. An
+   annotation needs the previous value within the preceding 17 minutes, so a
+   longer outage hides the change, and a rollback within that time is missed.
+   PostgreSQL sets the `host` label to the local
    address that accepted the connection, or `local` for Unix sockets. A floating
    IP can follow a new server while this label stays the same. MySQL and MariaDB
    report the hostname from `@@hostname`.
-3. Compare **Latency Ratio** and **Added Latency**. Both compare a 15-minute
-   mean to the preceding 24 hours, excluding the recent 15 minutes. A new
-   deployment needs historical scrapes before a comparison appears.
-4. Read P99 with **Successful Samples**. A 30-second interval yields roughly
-   120 samples per hour. Rare maintenance operations and certificate probes
-   have fewer observations. Use `--detailed` to trace a single check.
-5. Inspect **Failed Attempts** even with a green pulse. A retry or an optional
+5. Check **Samples** in **Operation Statistics** before trusting a quantile. A
+   30-second interval yields roughly 120 samples per hour, so P99 rests on one
+   or two observations. The dashboard withholds P95 below 20 samples and P99
+   below 100. **Operation Samples** shows the count over time. Use `--detailed` to trace a single check.
+6. Inspect **Operation Attempts** even with a green pulse. A retry or an optional
    metadata query can fail while the write succeeds. For example, MariaDB
    may deny replication status to a user with table-only permissions.
+
+**Agent Diagnostics** lists the labels of `dbpulse_build_info`: `version`,
+`sqlx_version`, `tokio_version`, `redis_version`, `rustls_version`,
+`aws_lc_rs_version` and `target`. An unavailable or ambiguous dependency
+version appears as `unknown`.
 
 ### Optional Prometheus alert
 
@@ -119,6 +165,32 @@ For Valkey, use two binaries that both support the Valkey probe. Set
 for `sslmode=verify-full`, then run
 `python3 scripts/compare-latency.py BASELINE CANDIDATE --valkey`. Both builds
 use the same endpoint and settings. Use a dedicated test endpoint and ACL.
+
+### Test the dashboard
+
+`just test-dashboard` checks the layout, the variables, and every metric name
+against the Rust source. It then uses `promtool` to replay incidents through
+the dashboard's own queries: a connection regression, an outage, a replica,
+missing telemetry, an agent restart, and failures inside healthy pulses. CI runs it on every
+change. It needs Python 3 and `promtool`, Podman, or Docker.
+
+`just test-sqlx-regression` runs the real incident. SQLx 0.9.0 stopped setting
+`TCP_NODELAY`, which
+[slowed down new connections](https://github.com/transact-rs/sqlx/pull/4336#issuecomment-5503876280).
+The test builds the current source with SQLx 0.9.0 and with the locked version,
+swaps them behind the same Prometheus instance, and checks that the breakdown
+query shows the step and the recovery. One run over TLS on a local machine
+measured these means:
+
+| Operation | SQLx 0.9.1 | SQLx 0.9.0 | SQLx 0.9.1 |
+| --- | --- | --- | --- |
+| PostgreSQL `connect` | 4.34 ms | 92.43 ms | 4.27 ms |
+| PostgreSQL `ping` | 0.27 ms | 0.25 ms | 0.25 ms |
+| MariaDB `connect` | 5.17 ms | 48.61 ms | 4.54 ms |
+| MariaDB `ping` | 0.09 ms | 0.09 ms | 0.08 ms |
+
+Run `just test-sqlx-regression keep` to leave Grafana open on port 3003 with the
+incident on screen, and `just test-sqlx-regression stop` to remove it.
 
 ## Complete Metrics Reference
 
@@ -210,7 +282,7 @@ sum by (error_type) (rate(dbpulse_errors_total[5m]))
 
 # Connection error percentage
 rate(dbpulse_errors_total{error_type="connection"}[5m]) /
-  ignoring(status) sum without(status) (rate(dbpulse_iterations_total[5m])) * 100
+  ignoring(status) sum without(status) (rate(dbpulse_iterations_total{status!="read_only"}[5m])) * 100
 ```
 
 ---
@@ -295,15 +367,16 @@ increase(dbpulse_rows_affected_total{operation="delete"}[1h])
 ### Iteration and Success Tracking
 
 #### `dbpulse_iterations_total` (Counter)
-**Labels:** `database` (postgres/mysql), `status` (success/error)
+**Labels:** `database` (postgres/mysql), `status` (success/read_only/error)
 
-**Description:** Total monitoring iterations
+**Description:** Total monitoring iterations by outcome. `read_only` means the
+server answered and refuses writes. It is neither a success nor an error.
 
 **Query Examples:**
 ```promql
 # Success rate
 rate(dbpulse_iterations_total{status="success"}[5m]) /
-  ignoring(status) sum without(status) (rate(dbpulse_iterations_total[5m])) * 100
+  ignoring(status) sum without(status) (rate(dbpulse_iterations_total{status!="read_only"}[5m])) * 100
 
 # Error rate
 rate(dbpulse_iterations_total{status="error"}[5m])
@@ -685,7 +758,7 @@ certificate. Valkey reads the certificate from the monitored connection.
 ```promql
 # Create a stat panel with multiple queries
 1. dbpulse_pulse (current health)
-2. rate(dbpulse_iterations_total{status="success"}[5m]) / ignoring(status) sum without(status) (rate(dbpulse_iterations_total[5m])) * 100 (success rate)
+2. rate(dbpulse_iterations_total{status="success"}[5m]) / ignoring(status) sum without(status) (rate(dbpulse_iterations_total{status!="read_only"}[5m])) * 100 (success rate)
 3. histogram_quantile(0.99, rate(dbpulse_runtime_bucket[1h])) (P99 latency)
 ```
 
@@ -730,7 +803,7 @@ rate(dbpulse_operation_duration_seconds_sum{operation="select"}[5m]) /
 - Check data retention in Prometheus
 
 ### High Memory Usage in Grafana
-- Reduce dashboard refresh rate (default: 10s)
+- Reduce dashboard refresh rate (default: 30s)
 - Limit time range (default: 1h)
 - Use recording rules in Prometheus for complex queries
 
@@ -771,7 +844,7 @@ groups:
       - record: dbpulse:success_rate
         expr: |
           rate(dbpulse_iterations_total{status="success"}[5m]) /
-          ignoring(status) sum without(status) (rate(dbpulse_iterations_total[5m])) * 100
+          ignoring(status) sum without(status) (rate(dbpulse_iterations_total{status!="read_only"}[5m])) * 100
 
       # Average latency
       - record: dbpulse:latency:avg
@@ -797,10 +870,11 @@ The dashboard supports the following variables:
 - `datasource` - Prometheus datasource selection
 - `job` - Prometheus scrape job
 - `instance` - Monitored endpoint within the job
+- `window` - Averaging window of the trend panels
 
 ### Default Settings
 - **Time Range:** Last 1 hour
-- **Refresh:** 10 seconds
+- **Refresh:** 30 seconds
 - **Timezone:** Browser local time
 
 ### Recommended Settings

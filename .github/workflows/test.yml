@@ -53,7 +53,7 @@ jobs:
 
       - name: Validate dashboard and test latency alerts
         run: |
-          jq -e '[.panels[] | recurse(.panels[]?) | .id] | length == (unique | length)' grafana/dashboard.json
+          CONTAINER_ENGINE=docker python3 scripts/test-dashboard.py
           docker run --rm --entrypoint=/bin/promtool -v "$PWD/grafana:/rules:ro" -w /rules \
             prom/prometheus:v3.17.0 test rules alerts.test.yml
 

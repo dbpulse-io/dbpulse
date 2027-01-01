@@ -20,8 +20,10 @@ exclude = [
     "/.justfiles",
     "/grafana",
     "/scripts/metrics-dev.sh",
+    "/scripts/test-dashboard.py",
     "/scripts/test-linux-packages.sh",
     "/scripts/test-release-*.sh",
+    "/scripts/test-sqlx-regression.sh",
 ]
 
 [lints.rust]
