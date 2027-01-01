@@ -517,7 +517,10 @@ pub fn init(database: Option<&str>) {
             OPERATION_ATTEMPTS.with_label_values(&[database, operation, status]);
         }
     }
-    if database != "valkey" {
+    if database == "valkey" {
+        // SQL servers report read-only before the write. Valkey refuses SET.
+        OPERATION_ATTEMPTS.with_label_values(&[database, "set", "read_only"]);
+    } else {
         TABLE_RECREATED.with_label_values(&[database]);
         RW_ROW_CONTENTION.with_label_values(&[database]);
         // Valkey reads the certificate from the monitored connection.

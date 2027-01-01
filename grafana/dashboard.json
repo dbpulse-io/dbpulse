@@ -4442,7 +4442,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Every operation attempted in the selected time range, including inside pulses that succeeded. A listed operation with zero errors was tried and never failed. Operations the engine does not use are not listed.\n\n- **Fails pulse**: an error normally ends the pulse. One retry follows a vanished monitoring table or a missing database.\n- **Best effort**: a returned error is recorded and the pulse continues. The deadline of the whole pulse still applies, so a timeout here can end it.\n- **Lost per failure**: mean time spent before a failed attempt gave up.\n\nRetries are ordinary attempts and carry no marker. See Retries & Contention.",
+      "description": "Every operation attempted in the selected time range, including inside pulses that succeeded. A listed operation with zero errors was tried and never failed. Operations the engine does not use are not listed. A Valkey replica that refuses SET is not an error here, except with dbpulse 0.12.1 and earlier.\n\n- **Fails pulse**: an error normally ends the pulse. One retry follows a vanished monitoring table or a missing database.\n- **Best effort**: a returned error is recorded and the pulse continues. The deadline of the whole pulse still applies, so a timeout here can end it.\n- **Lost per failure**: mean time spent before a failed attempt gave up.\n\nRetries are ordinary attempts and carry no marker. See Retries & Contention.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -4717,7 +4717,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "100 * sum by (operation) (increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\", status!=\"success\"}[$__range]))\n/ sum by (operation) (sum by (database, operation) (increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\"}[$__range])) > 0)",
+          "expr": "100 * sum by (operation) (increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\", status!~\"success|read_only\"}[$__range]))\n/ sum by (operation) (sum by (database, operation) (increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\"}[$__range])) > 0)",
           "refId": "D",
           "instant": true,
           "range": false,
@@ -5493,7 +5493,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "sum by (operation, status) (increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\", status!=\"success\"}[$window])) > 0\nor on () label_replace(0 * sum(increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\"}[$window])) and max(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}), \"operation\", \"none\", \"\", \"\")",
+          "expr": "sum by (operation, status) (increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\", status!~\"success|read_only\"}[$window])) > 0\nor on () label_replace(0 * sum(increase(dbpulse_operation_attempts_total{job=\"$job\", instance=\"$instance\"}[$window])) and max(dbpulse_pulse{job=\"$job\", instance=\"$instance\"}), \"operation\", \"none\", \"\", \"\")",
           "refId": "A",
           "instant": false,
           "range": true,

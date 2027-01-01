@@ -235,7 +235,7 @@ async fn valkey_read_only_replica() {
     );
     let pulse = read_pulse(&mut child).await;
     assert_operation(&pulse, "ping", "success");
-    assert_operation(&pulse, "set", "error");
+    assert_operation(&pulse, "set", "read_only");
     assert_eq!(pulse.get("read_only"), Some(&serde_json::Value::Bool(true)));
     let metrics = fetch_metrics(metrics_port).await.unwrap();
     assert!(metrics.contains("dbpulse_database_readonly{database=\"valkey\"} 1"));
@@ -243,8 +243,11 @@ async fn valkey_read_only_replica() {
         "dbpulse_iterations_total{database=\"valkey\",status=\"read_only\"} 1",
         "dbpulse_iterations_total{database=\"valkey\",status=\"error\"} 0",
         "dbpulse_errors_total{database=\"valkey\",error_type=\"query\"} 0",
+        "dbpulse_operation_attempts_total{database=\"valkey\",operation=\"set\",status=\"read_only\"} 1",
+        "dbpulse_operation_attempts_total{database=\"valkey\",operation=\"set\",status=\"error\"} 0",
     ] {
         assert!(metrics.contains(sample), "missing `{sample}`");
     }
+    assert!(!metrics.contains("dbpulse_operation_failure_duration_seconds_count"));
     assert_eq!(common::extract_pulse(&metrics), Some(0));
 }

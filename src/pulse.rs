@@ -511,8 +511,10 @@ fn record_success(
             .with_label_values(&[database, "read_only"])
             .inc();
     } else {
-        DB_READONLY.with_label_values(&[database]).set(0);
+        // Pulse first: a scrape between the two must not see a promoted replica
+        // as writable and failing.
         PULSE.set(1);
+        DB_READONLY.with_label_values(&[database]).set(0);
         ITERATIONS_TOTAL
             .with_label_values(&[database, "success"])
             .inc();

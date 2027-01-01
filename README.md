@@ -302,7 +302,7 @@ dbpulse exposes comprehensive Prometheus-compatible metrics on the `/metrics` en
 | Metric | Type | Description |
 |--------|------|-------------|
 | `dbpulse_operation_duration_seconds` | Histogram | Successful attempts by database and operation |
-| `dbpulse_operation_attempts_total` | Counter | Attempts by database, operation and status (`success`, `error`, `timeout`) |
+| `dbpulse_operation_attempts_total` | Counter | Attempts by database, operation and status (`success`, `error`, `timeout`, and `read_only` for a Valkey replica that refuses `SET`) |
 | `dbpulse_operation_failure_duration_seconds` | Histogram | Elapsed time until error or timeout, including cancellation at the check deadline |
 | `dbpulse_connection_duration_seconds` | Histogram | Time between successful connection and close |
 
@@ -384,7 +384,8 @@ dbpulse_tls_cert_expiry_days < 30 and dbpulse_tls_cert_expiry_days >= 0
 
 ```yaml
 - alert: DatabaseDown
-  expr: dbpulse_pulse == 0
+  # A read-only replica also reports 0. Drop `unless` to alert on it too.
+  expr: dbpulse_pulse == 0 unless on (job, instance) dbpulse_database_readonly == 1
   for: 2m
   labels:
     severity: critical

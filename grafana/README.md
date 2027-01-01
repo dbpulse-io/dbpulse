@@ -199,7 +199,7 @@ incident on screen, and `just test-sqlx-regression stop` to remove it.
 #### `dbpulse_pulse` (Gauge)
 **Description:** Binary health indicator
 - `1` = Database is healthy (read/write operations successful)
-- `0` = Database is unhealthy (errors detected)
+- `0` = The write check did not pass: an error, a read-only server, or no completed check yet
 
 **Use Case:** Primary health signal for alerts
 
@@ -282,7 +282,7 @@ sum by (error_type) (rate(dbpulse_errors_total[5m]))
 
 # Connection error percentage
 rate(dbpulse_errors_total{error_type="connection"}[5m]) /
-  ignoring(status) sum without(status) (rate(dbpulse_iterations_total{status!="read_only"}[5m])) * 100
+  ignoring(error_type) sum without(status) (rate(dbpulse_iterations_total{status!="read_only"}[5m])) * 100
 ```
 
 ---
@@ -300,7 +300,8 @@ Successful operations include `connect`, `create_database`, `ping`,
 rollback. Retries count separately.
 
 `dbpulse_operation_attempts_total` adds a `status` label with `success`, `error`
-or `timeout`. The histogram `dbpulse_operation_failure_duration_seconds` records
+or `timeout`. A Valkey replica that refuses `SET` records `read_only`, which
+counts as neither. The histogram `dbpulse_operation_failure_duration_seconds` records
 only errors and timeouts, including the active operation at deadline expiry.
 Current database gauges disappear on failure. Read-only checks retain backend
 metadata and retire write-side gauges.
@@ -367,7 +368,7 @@ increase(dbpulse_rows_affected_total{operation="delete"}[1h])
 ### Iteration and Success Tracking
 
 #### `dbpulse_iterations_total` (Counter)
-**Labels:** `database` (postgres/mysql), `status` (success/read_only/error)
+**Labels:** `database` (postgres/mysql/valkey), `status` (success/read_only/error)
 
 **Description:** Total monitoring iterations by outcome. `read_only` means the
 server answered and refuses writes. It is neither a success nor an error.
@@ -561,7 +562,8 @@ certificate. Valkey reads the certificate from the monitored connection.
 #### Database Down
 ```yaml
 - alert: DatabaseDown
-  expr: dbpulse_pulse == 0
+  # A read-only replica also reports 0. Drop `unless` to alert on it too.
+  expr: dbpulse_pulse == 0 unless on (job, instance) dbpulse_database_readonly == 1
   for: 2m
   labels:
     severity: critical

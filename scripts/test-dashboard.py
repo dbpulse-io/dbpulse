@@ -277,6 +277,9 @@ def reliability():
         attempts("a", "insert", success="0+1x120", error="0x120", timeout="0x120")
         # Denied replication status: every attempt fails while the pulse passes.
         + attempts("a", "replication", success="0x120", error="0+1x120", timeout="0x120")
+        # A Valkey replica refuses SET on every pulse. That is not a failure.
+        + attempts("replica", "set", read_only="0+1x120", success="0x120", error="0x120", timeout="0x120")
+        + [series("dbpulse_pulse", "0x120", instance="replica")]
         + attempts("a", "drop", success="0x120", error="0x120", timeout="0x120")
         + [
             series("dbpulse_pulse", "1x120", instance="a"),
@@ -329,6 +332,8 @@ def reliability():
         case(target(32), "30m", {'operation="replication", status="error"': 10}, "a"),
         case(target(38, "B"), "1h", {op("insert"): 0, op("replication"): 120}, "a"),
         case(target(38, "C"), "1h", {op("insert"): 0, op("replication"): 0}, "a"),
+        case(target(38, "D"), "1h", {op("set"): 0}, "replica"),
+        case(target(32), "30m", {op("none"): 0}, "replica"),
         case(target(32), "30m", {op("none"): 0}, "calm"),
         case(target(32), "30m", {}, "missing"),
         case(target(33), "1h", {'operation="insert", status="timeout"': 5}, "a"),

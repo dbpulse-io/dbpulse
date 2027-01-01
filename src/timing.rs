@@ -126,14 +126,16 @@ impl Drop for Attempt {
             None => return,
         };
         let labels = [self.database, self.operation, status];
-        if status == "success" {
-            OPERATION_DURATION
+        match status {
+            "success" => OPERATION_DURATION
                 .with_label_values(&[self.database, self.operation])
-                .observe(elapsed);
-        } else {
-            OPERATION_FAILURE_DURATION
+                .observe(elapsed),
+            // A replica refusing the write is neither a completed operation nor
+            // a failure, so its time belongs in neither histogram.
+            "read_only" => {}
+            _ => OPERATION_FAILURE_DURATION
                 .with_label_values(&labels)
-                .observe(elapsed);
+                .observe(elapsed),
         }
         OPERATION_ATTEMPTS.with_label_values(&labels).inc();
         let _ = CHECK.try_with(|check| {
@@ -167,6 +169,13 @@ pub(crate) async fn measure<T, E: Into<anyhow::Error>>(
                 || error.is::<tokio::time::error::Elapsed>() =>
         {
             "timeout"
+        }
+        Err(error)
+            if error
+                .downcast_ref::<crate::queries::valkey::CommandError>()
+                .is_some_and(|error| error.read_only) =>
+        {
+            "read_only"
         }
         Err(_) => "error",
     });

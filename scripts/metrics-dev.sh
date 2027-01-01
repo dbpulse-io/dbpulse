@@ -32,7 +32,7 @@ print_urls() {
         # The ports are bound on IPv4 only. Container bridges are not reachable
         # from other machines.
         addresses="$(ip -json -4 address show up | jq -r '
-            .[] | select(.ifname | test("^(docker|podman|br-|cni|veth|virbr)") | not)
+            .[] | select(.ifname | test("^(docker[0-9]|podman[0-9]|br-[0-9a-f]{12}$|cni|veth|virbr)") | not)
             | .addr_info[] | select(.family == "inet") | .local')"
     fi
     for address in $addresses; do
@@ -43,17 +43,19 @@ print_urls() {
 
 wait_for_dashboard() {
     local query_url="$grafana_url/api/datasources/proxy/uid/dbpulse-prometheus/api/v1/query"
+    # A database made read-only on purpose still answers.
+    local answering='dbpulse_pulse{job="dbpulse"} == 1 or on (instance) dbpulse_database_readonly{job="dbpulse"} == 1'
     local attempt
     for ((attempt = 0; attempt < 60; attempt++)); do
         if curl -fs --max-time 2 "$grafana_url/api/dashboards/uid/dbpulse-dashboard" >/dev/null &&
-            curl -fsG --max-time 2 --data-urlencode 'query=dbpulse_pulse{job="dbpulse"}' "$query_url" |
-                jq -e '[.data.result[]? | select(.value[1] == "1") | .metric.instance] | sort == ["mariadb", "postgres", "valkey"]' >/dev/null; then
+            curl -fsG --max-time 2 --data-urlencode "query=$answering" "$query_url" |
+                jq -e '[.data.result[]? | .metric.instance] | sort == ["mariadb", "postgres", "valkey"]' >/dev/null; then
             print_urls
             return
         fi
         sleep 2
     done
-    echo "Grafana did not load the dashboard and receive healthy samples from all three databases." >&2
+    echo "Grafana did not load the dashboard and receive answers from all three databases." >&2
     podman ps -a --filter "pod=$pod" --format '{{.Names}} {{.Status}}' >&2
     podman pod logs --tail 8 "$pod" >&2 || true
     return 1
@@ -88,6 +90,14 @@ case "${1:-}" in
                 exit 2
                 ;;
         esac
+        tools=(podman jq curl)
+        [[ "$listen" != 0.0.0.0 ]] || tools+=(ip)
+        for tool in "${tools[@]}"; do
+            if ! command -v "$tool" >/dev/null; then
+                echo "'just metrics' requires $tool." >&2
+                exit 1
+            fi
+        done
         if pod_exists; then
             check_owner
             bindings="$(podman pod inspect --format '{{json .InfraConfig.PortBindings}}' "$pod")"

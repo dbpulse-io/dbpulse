@@ -68,7 +68,7 @@ pub(crate) fn validate(dsn: &DSN, tls: &TlsConfig) -> Result<()> {
 pub(crate) struct CommandError {
     operation: &'static str,
     pub(crate) kind: &'static str,
-    read_only: bool,
+    pub(crate) read_only: bool,
 }
 
 impl CommandError {
