@@ -81,7 +81,7 @@ def check_structure():
     }, "unexpected variable query"
     for variable in DASHBOARD["templating"]["list"]:
         assert variable["type"] != "query" or variable["query"]["query"] == variable["definition"], variable["name"]
-    variables = {v["name"] for v in DASHBOARD["templating"]["list"]} | {"__range", "__interval"}
+    variables = {v["name"] for v in DASHBOARD["templating"]["list"]} | {"__range", "__range_s", "__interval"}
     for name, target in queries():
         expr = target["expr"]
         assert target["datasource"] == {"type": "prometheus", "uid": "${datasource}"}, name
@@ -93,8 +93,9 @@ def check_structure():
 
 
 def substitute(expr, instance, window="5m", interval="1m", span="1h"):
-    for name, value in {
-        "__range": span, "__interval": interval, "window": window, "job": "j", "instance": instance,
+    seconds = int(span[:-1]) * {"m": 60, "h": 3600}[span[-1]]
+    for name, value in {  # $__range is a prefix of $__range_s, so it comes second
+        "__range_s": str(seconds), "__range": span, "__interval": interval, "window": window, "job": "j", "instance": instance,
     }.items():
         expr = expr.replace(f"${name}", value)
     return expr
@@ -313,6 +314,8 @@ def reliability():
             series("dbpulse_tls_connection_errors_total", "500x5 stale _x103 500x5 501x4", instance="gap", error_type="handshake"),
             series("dbpulse_pulse", "1x5 stale _x103 1x10", instance="gap"),
             # An agent restarts after 500 errors and fails once much later.
+            series("dbpulse_tls_handshake_duration_seconds_count", "2x5 stale _x103 2x5 3x4", instance="gap", database="postgres"),
+            series("dbpulse_tls_handshake_duration_seconds_sum", "10x5 stale _x103 10x5 10.2x4", instance="gap", database="postgres"),
             series("dbpulse_tls_connection_errors_total", "500x50 stale _x48 1x20", instance="reborn", error_type="handshake"),
             series("dbpulse_pulse", "1x120", instance="reborn"),
             # A replica: every pulse gets a read-only answer. A promotion halfway.
@@ -359,6 +362,7 @@ def reliability():
         # increase() extrapolates one error to the edges of the window.
         case(target(17), "59m", {'error_type="handshake"': 1.0625}, "fresh"),
         case(target(17), "1h", {'error_type="handshake"': 1.1111}, "gap"),
+        case(target(16, "B"), "1h", {'database="postgres"': 0.2}, "gap"),
         case(target(17), "51m", {'error_type="handshake"': 1}, "reborn"),
         case(target(35), "1h", {"": 119}, "restarted"),
         case(target(38, "E"), "1h", {op("insert"): 5}, "a"),
