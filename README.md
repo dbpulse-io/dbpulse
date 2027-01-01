@@ -333,9 +333,11 @@ growth in bytes per second multiplied by the outage window you want to buffer.
 
 Each segment contains a captured snapshot split into requests of up to 1 MiB
 uncompressed. dbpulse syncs the file and directory before offering the data for
-delivery and persists acknowledgement progress before reclaiming it. The queue
-replays retained data in order after a restart. Filesystem and storage devices
-must honor sync operations for power-loss durability. An ambiguous
+delivery and persists acknowledgement progress before reclaiming it. A directory
+lock gives one sender ownership of the queue. The sender replays intact data in
+order after restart and reports checksum failures as discards. A damaged
+acknowledgement cursor can cause replay of a retained segment. Filesystem and
+storage devices must honor sync operations for power-loss durability. An ambiguous
 acknowledgement can cause duplicate deliveries. Receiver age limits still
 apply to historical samples. At quota dbpulse evicts the oldest queued data and
 counts the drops. A snapshot that cannot fit the segment limit is counted and
@@ -355,9 +357,12 @@ while writing or delivering is blocked. Shutdown gives the sender a bounded
 opportunity to drain the existing queue.
 
 Run `just test-remote-write` to query samples written to disposable Prometheus,
-VictoriaMetrics Cluster, and Cortex receivers. On Linux, run
-`just bench-remote-write` to compare resource use at the default cadence with
-pull-only dbpulse and dbpulse plus vmagent.
+VictoriaMetrics Cluster, and Cortex receivers. On x86-64 Linux, run
+`just test-remote-write-faults` to check credential rejection and rotation,
+HTTP throttling, a receiver outage past queue capacity, corruption recovery,
+and real disk and permission failures on a disposable filesystem. On Linux,
+`just bench-remote-write` compares resource use at the default cadence with
+pull-only dbpulse and dbpulse plus vmagent, then times backlog replay.
 
 ### Environment variables
 

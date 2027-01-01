@@ -413,3 +413,8 @@ test-remote-write *receivers:
 bench-remote-write seconds="90":
   cargo build --release --locked
   python3 scripts/test-remote-write.py target/release/dbpulse --benchmark-seconds {{seconds}}
+
+# Exercise throttling, queue limits, corruption and filesystem faults on Linux
+test-remote-write-faults seconds="60":
+  cargo build --release --locked --target x86_64-unknown-linux-musl
+  python3 scripts/test-remote-write.py target/x86_64-unknown-linux-musl/release/dbpulse --fault-seconds {{quote(seconds)}}

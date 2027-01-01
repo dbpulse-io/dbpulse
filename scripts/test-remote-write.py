@@ -8,6 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
+from queue import Queue
 import socket
 import subprocess
 import tempfile
@@ -108,8 +109,8 @@ def backend(stack, prefix, mode, temporary):
     return listen, "/api/v1/push", listen, "/prometheus/api/v1/query", {"X-Scope-OrgID": "test-client"}
 
 
-def unblocked_receiver(stack, url):
-    """Return a loopback route that starts with 503 and later forwards the same POST."""
+def unblocked_receiver(stack, url, reject=None):
+    """Return a loopback route that can reject or forward the same POST."""
     ready = threading.Event()
 
     class Proxy(BaseHTTPRequestHandler):
@@ -118,9 +119,15 @@ def unblocked_receiver(stack, url):
 
         def do_POST(self):
             data = self.rfile.read(int(self.headers["Content-Length"]))
-            if not ready.is_set():
-                self.send_response(503)
-                self.send_header("Retry-After", "1")
+            refusal = reject(self.headers) if reject else (None if ready.is_set() else (503, 1))
+            if refusal:
+                status, delay = refusal
+                if status is None:
+                    self.close_connection = True
+                    return
+                self.send_response(status)
+                if delay is not None:
+                    self.send_header("Retry-After", str(delay))
                 self.end_headers()
                 return
             request = Request(url, data=data, headers={
@@ -230,6 +237,184 @@ def process_usage(pid):
     return cpu, peak, written
 
 
+SUCCESSFUL_CHECKS = 'dbpulse_iterations_total{database="valkey",status="success"}'
+PENDING = "dbpulse_remote_write_pending_samples"
+QUEUE_AVAILABLE = "dbpulse_remote_write_queue_available"
+LAST_SUCCESS = "dbpulse_remote_write_last_success_timestamp_seconds"
+
+
+def metrics_at(listen):
+    samples = {}
+    for line in fetch(f"http://127.0.0.1:{listen}/metrics").splitlines():
+        if line and not line.startswith("#"):
+            metric, value = line.rsplit(maxsplit=1)
+            samples[metric] = float(value)
+    return samples
+
+
+def remote_write_args(valkey, listen, url, spool, instance):
+    return [
+        "--dsn", f"valkey://tcp(127.0.0.1:{valkey})/0",
+        "--listen", "127.0.0.1", "--port", str(listen), "--interval", "1",
+        "--remote-write-url", url, "--remote-write-instance", instance,
+        "--remote-write-queue-dir", str(spool),
+    ]
+
+
+def write_secret(path, text):
+    staged = path.with_suffix(".new")
+    staged.write_text(text)
+    staged.replace(path)
+
+
+def verify_outage(binary, scratch, valkey, write_url, read_url, env, stack, seconds):
+    requests = Queue()
+    accepting = threading.Event()
+    disconnected = threading.Event()
+    wrong_token = "fixture-rejected-bearer"
+    right_token = "fixture-rotated-bearer"
+
+    def reject(headers):
+        if headers.get("Authorization") != f"Bearer {right_token}":
+            requests.put((401, time.monotonic()))
+            return 401, None
+        if accepting.is_set():
+            return None
+        if disconnected.is_set():
+            return None, None
+        requests.put((429, time.monotonic()))
+        return 429, 3
+
+    url, _ = unblocked_receiver(stack, write_url, reject)
+    spool = scratch / "fault-spool"
+    token = scratch / "bearer"
+    write_secret(token, wrong_token)
+    log = scratch / "fault-log"
+    listen = port()
+    quota = 256 * 1024
+    args = [binary, *remote_write_args(valkey, listen, url, spool, "fault-test"),
+            "--remote-write-bearer-token-file", str(token)]
+
+    with log.open("w") as errors, subprocess.Popen(
+        [*args, "--remote-write-queue-max-bytes", str(quota)],
+        env=env, stdout=subprocess.DEVNULL, stderr=errors,
+    ) as process:
+        try:
+            status, _ = requests.get(timeout=20)
+            assert status == 401
+            checks = wait_until("initial database probe", lambda: metrics_at(listen).get(SUCCESSFUL_CHECKS))
+            wait_until("continued probes after a rejected credential", lambda:
+                       metrics_at(listen).get(SUCCESSFUL_CHECKS, 0) >= checks + 3)
+            assert requests.empty(), "sender resubmitted rejected credentials"
+            assert metrics_at(listen)[PENDING] > 0
+            write_secret(token, right_token)
+
+            status, first = requests.get(timeout=15)
+            assert status == 429
+            status, second = requests.get(timeout=15)
+            assert status == 429 and second - first >= 2.9, "sender ignored the 429 Retry-After"
+            disconnected.set()
+            checks = metrics_at(listen)[SUCCESSFUL_CHECKS]
+            initial_cpu, initial_rss, initial_written = process_usage(process.pid)
+            deadline = time.monotonic() + seconds
+            while time.monotonic() < deadline:
+                assert process.poll() is None, "monitor stopped during receiver outage"
+                assert metrics_at(listen)["dbpulse_remote_write_queue_bytes"] <= quota
+                time.sleep(0.5)
+            stats = metrics_at(listen)
+            assert stats[SUCCESSFUL_CHECKS] >= checks + seconds - 3, "probes stalled during receiver outage"
+            assert stats['dbpulse_remote_write_dropped_samples_total{reason="quota"}'] > 0
+            assert stats['dbpulse_remote_write_failures_total{reason="transport"}'] > 0
+            assert stats["dbpulse_remote_write_oldest_pending_age_seconds"] > 0
+            cpu, peak_rss, written = process_usage(process.pid)
+            assert peak_rss - initial_rss <= 8192, "RSS grew excessively during quota eviction"
+            before_restart = time.time()
+            print(f"{seconds}s receiver disconnect: {stats[SUCCESSFUL_CHECKS] - checks:.0f} successful probes, "
+                  f"{stats['dbpulse_remote_write_queue_bytes']:.0f} queued bytes, "
+                  f"{cpu - initial_cpu:.3f}s CPU, {peak_rss / 1024:.2f} MiB peak RSS, "
+                  f"{(written - initial_written) / 1024:.0f} KiB written", flush=True)
+        finally:
+            stop(process, crash=True)
+
+    assert sum(path.stat().st_size for path in spool.iterdir() if path.is_file()) <= quota
+    corrupted = queued(spool)[0]
+    with corrupted.open("r+b") as file:
+        file.seek(-1, os.SEEK_END)
+        last = file.read(1)
+        file.seek(-1, os.SEEK_END)
+        file.write(bytes([last[0] ^ 1]))
+        file.flush()
+        os.fsync(file.fileno())
+    accepting.set()
+    query = urlencode({"query": 'dbpulse_pulse{instance="fault-test"}', "time": before_restart})
+    with log.open("a") as errors, subprocess.Popen(
+        args, env=env, stdout=subprocess.DEVNULL, stderr=errors,
+    ) as process:
+        try:
+            wait_until("corrupt segment accounted", lambda:
+                       metrics_at(listen).get('dbpulse_remote_write_dropped_samples_total{reason="corrupt"}', 0) > 0)
+            wait_until("retained snapshot from before the crash", lambda:
+                       any(result["value"][1] == "1" for result in
+                           json.loads(fetch(f"{read_url}?{query}"))["data"]["result"]))
+        finally:
+            stop(process)
+    traces = log.read_text()
+    assert wrong_token not in traces and right_token not in traces
+    print("401 pause, secret rotation, 429 Retry-After, quota, checksum discard and crash replay checked", flush=True)
+
+
+def verify_disk_exhaustion(binary, name, valkey, url, stack):
+    listen = port()
+    args = remote_write_args(valkey, listen, url, "/spool", "disk-fault")
+    command("run", "-d", "--name", name, "--network", "host", "--cap-drop=ALL",
+            "--tmpfs", "/spool:rw,size=512k,mode=0700",
+            "-v", f"{binary}:/dbpulse:ro,Z", "--entrypoint=/dbpulse",
+            "docker.io/library/alpine:3.23", *args, stdout=subprocess.DEVNULL)
+    stack.callback(command, "rm", "-f", "-t", "1", name, stdout=subprocess.DEVNULL)
+
+    def caught_disk_fault(start):
+        samples = metrics_at(listen)
+        return samples if samples.get(QUEUE_AVAILABLE) == 0 and samples[SUCCESSFUL_CHECKS] >= start + 3 else None
+
+    def caught_disk_recovery(previous):
+        samples = metrics_at(listen)
+        return samples[LAST_SUCCESS] > previous and samples[QUEUE_AVAILABLE] == 1
+
+    wait_until("initial durable send on the bounded tmpfs", lambda:
+               (samples := metrics_at(listen)).get(LAST_SUCCESS, 0) > 0 and samples[PENDING] == 0)
+    starting = metrics_at(listen)
+    fill = subprocess.run([ENGINE, "exec", name, "dd", "if=/dev/zero", "of=/spool/fill",
+                           "bs=4096", "count=256"], capture_output=True, text=True)
+    assert fill.returncode and "No space left on device" in fill.stderr, fill.stderr
+    wait_until("database probes during ENOSPC", lambda: caught_disk_fault(starting[SUCCESSFUL_CHECKS]))
+    wait_until("disk sample loss reported", lambda:
+               metrics_at(listen).get('dbpulse_remote_write_dropped_samples_total{reason="disk"}', 0) > 0)
+    command("exec", name, "rm", "/spool/fill")
+    wait_until("delivery after freeing disk space", lambda: caught_disk_recovery(starting[LAST_SUCCESS]))
+
+    starting = metrics_at(listen)
+    command("exec", name, "chmod", "0500", "/spool")
+    wait_until("database probes during EACCES", lambda: caught_disk_fault(starting[SUCCESSFUL_CHECKS]))
+    command("exec", name, "chmod", "0700", "/spool")
+    wait_until("delivery after restoring permission", lambda: caught_disk_recovery(starting[LAST_SUCCESS]))
+    logs = command("logs", name, capture_output=True).stderr
+    assert "No space left on device" in logs and "Permission denied" in logs, logs
+    print("Real ENOSPC and EACCES checked on a disposable tmpfs, probes continued and delivery recovered", flush=True)
+
+
+def test_faults(binary, seconds):
+    prefix = f"dbpulse-rw-faults-{uuid.uuid4().hex[:12]}"
+    with tempfile.TemporaryDirectory(prefix=prefix) as root, ExitStack() as stack:
+        scratch = Path(root)
+        valkey = container(stack, prefix + "-db", "docker.io/valkey/valkey:9.2.2", 6379)
+        write, write_path, read, read_path, _ = backend(stack, prefix, "prometheus", scratch)
+        write_url = f"http://127.0.0.1:{write}{write_path}"
+        read_url = f"http://127.0.0.1:{read}{read_path}"
+        env = {name: value for name, value in os.environ.items() if not name.startswith("DBPULSE_")}
+        verify_outage(binary, scratch, valkey, write_url, read_url, env, stack, seconds)
+        verify_disk_exhaustion(binary, prefix + "-disk", valkey, write_url, stack)
+
+
 def add_vmagent(stack, root, listen, write_url, name):
     config = root / "vmagent.yml"
     config.write_text(
@@ -275,7 +460,9 @@ def benchmark_replay(binary, scratch, valkey, write_url, env, stack):
             replay = time.monotonic() - started
             recovered = process_usage(process.pid)
             print(f"Replay: {len(backlog)} snapshots in {replay:.1f}s while sampling, "
-                  f"{recovered[0] - after[0]:.3f}s CPU, {recovered[1] / 1024:.2f} MiB peak RSS", flush=True)
+                  f"{len(backlog) / replay:.2f} backlog snapshots/s, {recovered[0] - after[0]:.3f}s CPU, "
+                  f"{recovered[1] / 1024:.2f} MiB peak RSS, {(recovered[2] - after[2]) / 1024:.1f} KiB written",
+                  flush=True)
             if replay >= elapsed:
                 raise RuntimeError("Replay did not drain faster than the capture rate")
         finally:
@@ -340,8 +527,15 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("binary")
     parser.add_argument("receivers", nargs="*", default=["prometheus", "victoriametrics", "cortex"])
-    parser.add_argument("--benchmark-seconds", type=float)
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--benchmark-seconds", type=float)
+    mode.add_argument("--fault-seconds", type=int)
     args = parser.parse_args()
+    if args.fault_seconds is not None:
+        if args.fault_seconds < 30:
+            parser.error("fault test needs at least 30 seconds of receiver throttling")
+        test_faults(str(Path(args.binary).resolve()), args.fault_seconds)
+        return
     if args.benchmark_seconds is not None:
         if args.benchmark_seconds < 31:
             parser.error("benchmark needs at least 31 seconds per mode")
