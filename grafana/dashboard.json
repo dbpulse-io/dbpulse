@@ -79,7 +79,7 @@
           "uid": "${datasource}"
         },
         "enable": true,
-        "expr": "(dbpulse_build_info{job=\"$job\", instance=\"$instance\"} unless max_over_time(dbpulse_build_info{job=\"$job\", instance=\"$instance\"}[15m] offset 2m)) and on (job, instance) max_over_time(dbpulse_build_info{job=\"$job\", instance=\"$instance\"}[15m] offset 2m)",
+        "expr": "label_replace((dbpulse_build_info{job=\"$job\", instance=\"$instance\"} unless max_over_time(dbpulse_build_info{job=\"$job\", instance=\"$instance\"}[15m] offset 2m)) and on (job, instance) max_over_time(dbpulse_build_info{job=\"$job\", instance=\"$instance\"}[15m] offset 2m), \"version\", \"$1\", \"exported_version\", \"(.+)\")",
         "filter": {
           "exclude": false,
           "ids": [
@@ -107,7 +107,7 @@
           "uid": "${datasource}"
         },
         "enable": true,
-        "expr": "(dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"} unless max_over_time(dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"}[15m] offset 2m)) and on (job, instance) max_over_time(dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"}[15m] offset 2m)",
+        "expr": "label_replace((dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"} unless max_over_time(dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"}[15m] offset 2m)) and on (job, instance) max_over_time(dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"}[15m] offset 2m), \"version\", \"$1\", \"exported_version\", \"(.+)\")",
         "filter": {
           "exclude": false,
           "ids": [
@@ -135,7 +135,7 @@
           "uid": "${datasource}"
         },
         "enable": true,
-        "expr": "(dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"} unless max_over_time(dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"}[15m] offset 2m)) and on (job, instance) max_over_time(dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"}[15m] offset 2m)",
+        "expr": "label_replace((dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"} unless max_over_time(dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"}[15m] offset 2m)) and on (job, instance) max_over_time(dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"}[15m] offset 2m), \"host\", \"$1\", \"exported_host\", \"(.+)\")",
         "filter": {
           "exclude": false,
           "ids": [
@@ -694,7 +694,7 @@
         "type": "prometheus",
         "uid": "${datasource}"
       },
-      "description": "Pulse outcome over time, with the dbpulse build, server address and server version behind it. A new label in a lower row marks an upgrade or a failover. Those rows are empty while the server does not report the value, including during failed pulses.\n\nEach cell of **Pulse** shows the worst state seen during its step, so a short outage stays visible on long ranges. Gray means at least one scrape failed or no telemetry arrived. Failed pulses take priority over gray.\n\nFailures between two scrapes only appear in Failed Pulses.",
+      "description": "Pulse outcome over time, with the dbpulse build, server address and server version behind it. A new label in a lower row marks an upgrade or a failover. **Multiple** means several values were reported within one step, as with a rotating address. Those rows are gray while the server does not report the value, including during failed pulses.\n\nEach cell of **Pulse** shows the worst state seen during its step, so a short outage stays visible on long ranges. Gray means at least one scrape failed or no telemetry arrived. Failed pulses take priority over gray.\n\nFailures between two scrapes only appear in Failed Pulses.",
       "fieldConfig": {
         "defaults": {
           "color": {
@@ -976,7 +976,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "max by (build) (label_join(dbpulse_build_info{job=\"$job\", instance=\"$instance\"}, \"build\", \" · SQLx \", \"version\", \"sqlx_version\"))\nor on () vector(0)",
+          "expr": "max by (build) (label_join(label_join(label_replace(last_over_time(dbpulse_build_info{job=\"$job\", instance=\"$instance\"}[$__interval]) or dbpulse_build_info{job=\"$job\", instance=\"$instance\"}, \"version\", \"$1\", \"exported_version\", \"(.+)\"), \"build\", \" · SQLx \", \"version\", \"sqlx_version\"), \"build\", \" · redis-rs \", \"build\", \"redis_version\")) and on () count(max by (build) (label_join(label_join(label_replace(last_over_time(dbpulse_build_info{job=\"$job\", instance=\"$instance\"}[$__interval]) or dbpulse_build_info{job=\"$job\", instance=\"$instance\"}, \"version\", \"$1\", \"exported_version\", \"(.+)\"), \"build\", \" · SQLx \", \"version\", \"sqlx_version\"), \"build\", \" · redis-rs \", \"build\", \"redis_version\"))) == 1\nor on () label_replace(count(max by (build) (label_join(label_join(label_replace(last_over_time(dbpulse_build_info{job=\"$job\", instance=\"$instance\"}[$__interval]) or dbpulse_build_info{job=\"$job\", instance=\"$instance\"}, \"version\", \"$1\", \"exported_version\", \"(.+)\"), \"build\", \" · SQLx \", \"version\", \"sqlx_version\"), \"build\", \" · redis-rs \", \"build\", \"redis_version\"))) > 1, \"build\", \"Multiple\", \"\", \"\")\nor on () vector(0)",
           "refId": "B",
           "instant": false,
           "range": true,
@@ -989,7 +989,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "max by (host) (dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"})\nor on () vector(0)",
+          "expr": "max by (host) (label_replace(last_over_time(dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"}[$__interval]) or dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"}, \"host\", \"$1\", \"exported_host\", \"(.+)\")) and on () count(max by (host) (label_replace(last_over_time(dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"}[$__interval]) or dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"}, \"host\", \"$1\", \"exported_host\", \"(.+)\"))) == 1\nor on () label_replace(count(max by (host) (label_replace(last_over_time(dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"}[$__interval]) or dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"}, \"host\", \"$1\", \"exported_host\", \"(.+)\"))) > 1, \"host\", \"Multiple\", \"\", \"\")\nor on () vector(0)",
           "refId": "C",
           "instant": false,
           "range": true,
@@ -1002,7 +1002,7 @@
             "uid": "${datasource}"
           },
           "editorMode": "code",
-          "expr": "max by (version) (dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"})\nor on () vector(0)",
+          "expr": "max by (version) (label_replace(last_over_time(dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"}[$__interval]) or dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"}, \"version\", \"$1\", \"exported_version\", \"(.+)\")) and on () count(max by (version) (label_replace(last_over_time(dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"}[$__interval]) or dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"}, \"version\", \"$1\", \"exported_version\", \"(.+)\"))) == 1\nor on () label_replace(count(max by (version) (label_replace(last_over_time(dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"}[$__interval]) or dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"}, \"version\", \"$1\", \"exported_version\", \"(.+)\"))) > 1, \"version\", \"Multiple\", \"\", \"\")\nor on () vector(0)",
           "refId": "D",
           "instant": false,
           "range": true,
@@ -7280,7 +7280,7 @@
                 "uid": "${datasource}"
               },
               "editorMode": "code",
-              "expr": "dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"}",
+              "expr": "label_replace(dbpulse_database_version_info{job=\"$job\", instance=\"$instance\"}, \"version\", \"$1\", \"exported_version\", \"(.+)\")",
               "refId": "A",
               "instant": true,
               "range": false,
@@ -7351,7 +7351,7 @@
                 "uid": "${datasource}"
               },
               "editorMode": "code",
-              "expr": "dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"}",
+              "expr": "label_replace(dbpulse_database_host_info{job=\"$job\", instance=\"$instance\"}, \"host\", \"$1\", \"exported_host\", \"(.+)\")",
               "refId": "A",
               "instant": true,
               "range": false,
@@ -8589,7 +8589,7 @@
                 "uid": "${datasource}"
               },
               "editorMode": "code",
-              "expr": "dbpulse_build_info{job=\"$job\", instance=\"$instance\"}",
+              "expr": "label_replace(dbpulse_build_info{job=\"$job\", instance=\"$instance\"}, \"version\", \"$1\", \"exported_version\", \"(.+)\")",
               "refId": "A",
               "instant": true,
               "range": false,

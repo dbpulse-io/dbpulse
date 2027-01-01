@@ -119,11 +119,11 @@ commands and key patterns. For a database index other than 0, also allow
 `SELECT`. Use a dedicated ACL user. Valkey probes skip SQL tables, transactions
 and size metrics.
 
-To also report the server version, uptime and address, add `+info` and
-`+client|info`. Both are optional. Without them the values stay empty and the
+To also report the server version and uptime, add `+info`. To report its
+address, add `+client|info`. Both are optional. Without them the values stay empty and the
 pulse stays healthy, but the server logs the refused commands in `ACL LOG`.
-The address is the one that accepted the connection, so it shows which server
-answers behind a proxy. For TLS, dbpulse reads certificate metadata from the
+The address is the one that accepted the connection on the server. Behind a
+proxy it names the backend only if the proxy forwards `CLIENT INFO`. For TLS, dbpulse reads certificate metadata from the
 connection used for the check.
 
 ## Investigate latency

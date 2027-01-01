@@ -85,7 +85,7 @@ def check_structure():
     for name, target in queries():
         expr = target["expr"]
         assert target["datasource"] == {"type": "prometheus", "uid": "${datasource}"}, name
-        assert set(re.findall(r"\$(\w+)", expr)) <= variables, f"{name}: unknown variable"
+        assert set(re.findall(r"\$([A-Za-z_]\w*)", expr)) <= variables, f"{name}: unknown variable"
         for selector in re.findall(r"dbpulse_\w+(?:\{[^}]*\})?", expr):
             metric, _, labels = selector.partition("{")
             assert metric in exported or re.sub(r"_(sum|count|bucket)$", "", metric) in exported, f"{name}: {metric}"
@@ -226,9 +226,17 @@ def states():
         # The same job and instance scraped in two environments.
         + pulse("twice", "1x80", "0x80", environment="a")
         + pulse("twice", "1x80", "0x80", environment="b")
+        # An address that rotates every scrape, and target labels named like the reported ones.
+        + [
+            series("dbpulse_database_host_info", "1 stale " * 40, instance="rotating", database="postgres", host="10.0.0.5"),
+            series("dbpulse_database_host_info", "_ 1 " + "stale 1 " * 39, instance="rotating", database="postgres", host="10.0.0.6"),
+            series("dbpulse_database_host_info", "1x80", instance="shadowed", host="probe", exported_host="10.0.0.5"),
+            series("dbpulse_database_version_info", "1x80", instance="shadowed", version="prod", exported_version="18.4"),
+        ]
         # A failover with an outage between the two servers.
         + [
-            series("dbpulse_build_info", "1x80", instance="moved", version="0.12.1", sqlx_version="0.9.1"),
+            series("dbpulse_build_info", "1x80", instance="moved", version="0.12.1", sqlx_version="0.9.1",
+                   redis_version="1.8.6"),
             series("dbpulse_database_host_info", "1x30 stale", instance="moved", database="postgres", host="10.0.0.5"),
             series("dbpulse_database_host_info", "_x50 1x30", instance="moved", database="postgres", host="10.0.0.6"),
         ]
@@ -259,11 +267,14 @@ def states():
     ]
     cases += [
         # The identity rows name the value, and end it when it is not reported.
-        case(target(2, "B"), "10m", {'build="0.12.1 · SQLx 0.9.1"': 1}, "moved"),
+        case(target(2, "B"), "10m", {'build="0.12.1 · SQLx 0.9.1 · redis-rs 1.8.6"': 1}, "moved"),
         case(target(2, "C"), "10m", {'host="10.0.0.5"': 1}, "moved"),
         case(target(2, "C"), "20m", {"": 0}, "moved"),
         case(target(2, "C"), "30m", {'host="10.0.0.6"': 1}, "moved"),
         case(target(2, "D"), "30m", {"": 0}, "moved"),
+        case(target(2, "C"), "10m", {'host="Multiple"': 2}, "rotating"),
+        case(target(2, "C"), "10m", {'host="10.0.0.5"': 1}, "shadowed"),
+        case(target(2, "D"), "10m", {'version="18.4"': 1}, "shadowed"),
         case(health, "38m", {"": 1}, "relabeled"),
         case(history, "38m", {"": 1}, "relabeled"),
         case(health, "38m", {"": 1}, "blip"),

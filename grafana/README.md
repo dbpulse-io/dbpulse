@@ -107,7 +107,8 @@ and `server_info` in the operation panels. The SQL panels in the collapsed rows 
    legend entry is connect minus ping. It covers TCP, TLS, authentication and
    driver work together and measures none of them directly.
 4. Look for a mark at the start of the shift. **Pulse History** names the build,
-   server address and server version before and after it. Marks show a dbpulse or
+   server address and server version before and after it. **Multiple** means
+   several values within one step, such as a rotating address. Marks show a dbpulse or
    library upgrade, a database version change, and a new server address. An
    annotation needs the previous value within the preceding 17 minutes, so a
    longer outage hides the change, and a rollback within that time is missed.
