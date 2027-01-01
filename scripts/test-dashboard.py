@@ -234,8 +234,8 @@ def states():
             series("dbpulse_database_version_info", "1x80", instance="shadowed", version="prod", exported_version="18.4"),
         ]
         + [
-            series("dbpulse_database_host_info", "1x28 stale", instance="relabeling", host="before", exported_host="10.0.0.5"),
-            series("dbpulse_database_host_info", "_x28 1x50", instance="relabeling", host="after", exported_host="10.0.0.5"),
+            series("dbpulse_database_host_info", "1x28 stale", instance="relabeling", server="a", host="before", exported_host="10.0.0.5"),
+            series("dbpulse_database_host_info", "_x28 1x50", instance="relabeling", server="b", host="after", exported_host="10.0.0.5"),
             series("dbpulse_pulse", "1x80", instance="mixed"),
             series(f"{FAILURES}_count", "2x20 3x60", instance="mixed", operation="get", status="error", environment="old"),
             series(f"{FAILURES}_sum", "4x20 14x60", instance="mixed", operation="get", status="error", environment="old"),
