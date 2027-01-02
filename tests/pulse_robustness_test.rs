@@ -41,7 +41,7 @@
 /// 2. Persistent failures cause explicit application termination (fail-fast)
 /// 3. Metrics always reflect accurate state
 /// 4. No silent failures occur
-use futures::FutureExt;
+use futures_util::FutureExt;
 use std::sync::{
     Arc,
     atomic::{AtomicBool, AtomicU32, Ordering},

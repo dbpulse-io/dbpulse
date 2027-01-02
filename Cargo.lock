@@ -748,7 +748,7 @@ dependencies = [
  "clap",
  "crc32fast",
  "dsn",
- "futures",
+ "futures-util",
  "httpdate",
  "prometheus",
  "prost",
@@ -999,7 +999,6 @@ checksum = "9a31d2a3fbaaeb2af2368bbdd904aa8e812d3c04a1ee10d3171f52d556e5d0a3"
 dependencies = [
  "futures-channel",
  "futures-core",
- "futures-executor",
  "futures-io",
  "futures-sink",
  "futures-task",
@@ -2970,7 +2969,6 @@ dependencies = [
  "sqlx-postgres",
  "sqlx-sqlite",
  "syn 2.0.119",
- "thiserror 2.0.30",
  "tokio",
  "url",
 ]

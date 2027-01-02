@@ -9,7 +9,7 @@ use crate::{
 };
 use axum::{Router, http::StatusCode, response::IntoResponse, routing::get};
 use dsn::DSN;
-use futures::FutureExt;
+use futures_util::FutureExt;
 use probe::{metric_database, run_loop};
 use record::now_rfc3339_secs;
 use std::{

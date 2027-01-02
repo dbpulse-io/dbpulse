@@ -15,7 +15,7 @@ use crate::{
 };
 use ::time::{Duration, OffsetDateTime};
 use dsn::DSN;
-use futures::FutureExt;
+use futures_util::FutureExt;
 use metrics::{clear_database_metrics, record_error, record_success};
 use std::{sync::Arc, time::Instant};
 use tokio::{sync::mpsc, time};
