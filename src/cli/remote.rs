@@ -5,8 +5,6 @@ use anyhow::Result;
 use clap::{Arg, ArgMatches, Command, value_parser};
 use std::path::PathBuf;
 
-const URL_ENV: &str = "DBPULSE_REMOTE_WRITE_URL";
-
 const EXAMPLES: &str = r"Examples:
   Send metrics to a VictoriaMetrics cluster:
     dbpulse remote --dsn 'valkey://tcp(cache.example.com:6379)/0?sslmode=verify-full' \
@@ -145,14 +143,21 @@ pub(super) fn config(
     matches: Option<&ArgMatches>,
     probe_interval: u16,
 ) -> Result<Option<RemoteWriteConfig>> {
-    match matches {
-        Some(matches) => RemoteWriteConfig::parse(matches, probe_interval).map(Some),
-        None if std::env::var_os(URL_ENV).is_some() => {
-            let matches = command()
-                .bin_name("dbpulse remote")
-                .get_matches_from(["remote"]);
-            RemoteWriteConfig::parse(&matches, probe_interval).map(Some)
-        }
-        None => Ok(None),
+    if let Some(matches) = matches {
+        return RemoteWriteConfig::parse(matches, probe_interval).map(Some);
     }
+
+    let command = command();
+    // Apply required argument validation to partial environment settings too.
+    if !command
+        .get_arguments()
+        .filter_map(Arg::get_env)
+        .any(|variable| std::env::var_os(variable).is_some())
+    {
+        return Ok(None);
+    }
+    let matches = command
+        .bin_name("dbpulse remote")
+        .get_matches_from(["remote"]);
+    RemoteWriteConfig::parse(&matches, probe_interval).map(Some)
 }

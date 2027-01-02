@@ -1,6 +1,6 @@
 //! Check the command-line contract through the compiled binary.
 
-use std::process::Command;
+use std::{net::TcpListener, process::Command};
 
 fn dbpulse() -> Command {
     let mut command = Command::new(env!("CARGO_BIN_EXE_dbpulse"));
@@ -88,5 +88,23 @@ fn remote_write_environment_still_configures_both_cli_forms() -> anyhow::Result<
         assert_eq!(output.status.code(), Some(1), "{stderr}");
         assert!(stderr.contains("invalid remote write URL"), "{stderr}");
     }
+    Ok(())
+}
+
+#[test]
+fn incomplete_remote_write_environment_fails_before_monitor_startup() -> anyhow::Result<()> {
+    // A held listener makes the old behavior exit promptly when it tries to
+    // start the monitor after ignoring incomplete remote-write configuration.
+    let listener = TcpListener::bind("127.0.0.1:0")?;
+    let port = listener.local_addr()?.port().to_string();
+    let output = dbpulse()
+        .args(["--listen", "127.0.0.1", "--port", &port])
+        .env("DBPULSE_DSN", "valkey://tcp(cache.example.com:6379)/0")
+        .env("DBPULSE_REMOTE_WRITE_QUEUE_DIR", "unused-queue")
+        .env("DBPULSE_REMOTE_WRITE_INSTANCE", "cache")
+        .output()?;
+    let stderr = String::from_utf8(output.stderr)?;
+    assert_eq!(output.status.code(), Some(2), "{stderr}");
+    assert!(stderr.contains("--url"), "{stderr}");
     Ok(())
 }
