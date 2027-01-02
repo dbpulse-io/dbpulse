@@ -23,10 +23,36 @@ test: clippy fmt-check
 unit-test:
   @cargo test --lib --bins
 
-# Run tests with coverage
+# Measure unit, database, and remote-write test coverage
 coverage:
-  @echo "📊 Running tests with coverage..."
-  cargo llvm-cov --all-features --workspace
+  #!/usr/bin/env bash
+  set -euo pipefail
+  scratch=$(mktemp -d)
+  trap 'rm -rf -- "$scratch"' EXIT
+  mkdir -p "$scratch/profraw" target
+  export CARGO_TARGET_DIR="$scratch/target"
+  export CARGO_INCREMENTAL=0
+  export LLVM_PROFILE_FILE="$scratch/profraw/coverage-%p-%m.profraw"
+  export RUSTFLAGS='-Cinstrument-coverage -Ccodegen-units=1 -Clink-dead-code -Coverflow-checks=off'
+  export RUSTDOCFLAGS="$RUSTFLAGS"
+  cargo test --locked
+  just test-integration
+  just test-tls
+  just test-valkey
+  just test-failover
+  just test-remote-write
+  grcov "$scratch/profraw" --binary-path "$CARGO_TARGET_DIR/debug" -s . -t lcov \
+    --branch --ignore-not-existing --ignore '../**' --ignore '/*' -o target/coverage.lcov
+  awk -F: '
+    /^SF:/ { source = ($2 ~ /^src\//) }
+    /^LF:/ { lines += $2; if (source) source_lines += $2 }
+    /^LH:/ { hits += $2; if (source) source_hits += $2 }
+    END {
+      if (!lines || !source_lines) exit 1
+      printf "Workspace line coverage %.2f%% (%d/%d)\n", 100 * hits / lines, hits, lines
+      printf "src/ line coverage %.2f%% (%d/%d)\n", 100 * source_hits / source_lines, source_hits, source_lines
+    }
+  ' target/coverage.lcov
 
 # Linting
 clippy:
@@ -113,7 +139,7 @@ test-valkey:
     rm -rf -- "$scratch"
   }
   trap cleanup EXIT
-  if [[ -z "${DOCKER_HOST:-}" ]]; then
+  if [[ -z "${DOCKER_HOST:-}" && "${CONTAINER_ENGINE:-podman}" == podman ]]; then
     socket="${XDG_RUNTIME_DIR:-/run}/podman/podman.sock"
     if [[ ! -S "$socket" ]]; then
       socket="$scratch/podman.sock"
@@ -140,17 +166,18 @@ test-valkey:
 test-integration:
   #!/usr/bin/env bash
   set -e
+  engine=${CONTAINER_ENGINE:-podman}
   echo "🧪 Running integration tests..."
 
   # Clean up any existing containers first
-  podman rm -f dbpulse-postgres dbpulse-mariadb dbpulse-postgres-tls dbpulse-mariadb-tls 2>/dev/null || true
+  "$engine" rm -f dbpulse-postgres dbpulse-mariadb dbpulse-postgres-tls dbpulse-mariadb-tls 2>/dev/null || true
 
   # Start databases
-  podman run -d --name dbpulse-postgres \
+  "$engine" run -d --name dbpulse-postgres \
     -e POSTGRES_USER=postgres -e POSTGRES_PASSWORD=secret -e POSTGRES_DB=testdb \
     -p 5432:5432 docker.io/library/postgres:19
 
-  podman run -d --name dbpulse-mariadb \
+  "$engine" run -d --name dbpulse-mariadb \
     -e MARIADB_USER=dbpulse -e MARIADB_PASSWORD=secret \
     -e MARIADB_ROOT_PASSWORD=secret -e MARIADB_DATABASE=testdb \
     -p 3306:3306 docker.io/library/mariadb:12
@@ -159,7 +186,7 @@ test-integration:
 
   # Wait for PostgreSQL
   for i in {1..30}; do
-    if podman exec dbpulse-postgres pg_isready -U postgres > /dev/null 2>&1; then
+    if "$engine" exec dbpulse-postgres pg_isready -U postgres > /dev/null 2>&1; then
       echo "✓ PostgreSQL ready"
       break
     fi
@@ -168,7 +195,7 @@ test-integration:
 
   # Wait for MariaDB
   for i in {1..30}; do
-    if podman exec dbpulse-mariadb mariadb -u dbpulse -psecret -D testdb -e "SELECT 1" > /dev/null 2>&1; then
+    if "$engine" exec dbpulse-mariadb mariadb -u dbpulse -psecret -D testdb -e "SELECT 1" > /dev/null 2>&1; then
       echo "✓ MariaDB ready"
       break
     fi
@@ -178,40 +205,41 @@ test-integration:
   # Run tests
   if ! cargo test --locked --test postgres_test -- --ignored --nocapture; then
     echo "❌ PostgreSQL integration tests failed"
-    podman rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
+    "$engine" rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
     exit 1
   fi
 
   if ! cargo test --locked --test mariadb_test -- --ignored --nocapture; then
     echo "❌ MariaDB integration tests failed"
-    podman rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
+    "$engine" rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
     exit 1
   fi
 
   if ! cargo test --locked --test metrics_validation_test -- --ignored; then
-    podman rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
+    "$engine" rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
     exit 1
   fi
 
   # Cleanup
-  podman rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
+  "$engine" rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
   echo "✅ Integration tests complete!"
 
-# Run failover transition tests locally (podman-only)
+# Run failover transition tests against disposable databases
 test-failover:
   #!/usr/bin/env bash
   set -e
-  echo "🧪 Running failover transition tests (podman)..."
+  engine=${CONTAINER_ENGINE:-podman}
+  echo "🧪 Running failover transition tests ($engine)..."
 
-  podman rm -f dbpulse-postgres dbpulse-mariadb 2>/dev/null || true
+  "$engine" rm -f dbpulse-postgres dbpulse-mariadb 2>/dev/null || true
 
-  podman run -d --name dbpulse-postgres \
+  "$engine" run -d --name dbpulse-postgres \
     -e POSTGRES_USER=postgres \
     -e POSTGRES_PASSWORD=secret \
     -e POSTGRES_DB=testdb \
     -p 5432:5432 docker.io/library/postgres:19
 
-  podman run -d --name dbpulse-mariadb \
+  "$engine" run -d --name dbpulse-mariadb \
     -e MARIADB_USER=dbpulse \
     -e MARIADB_PASSWORD=secret \
     -e MARIADB_ROOT_PASSWORD=secret \
@@ -220,28 +248,28 @@ test-failover:
 
   echo "⏳ Waiting for databases..."
   for i in {1..30}; do
-    if podman exec dbpulse-postgres pg_isready -U postgres > /dev/null 2>&1; then
+    if "$engine" exec dbpulse-postgres pg_isready -U postgres > /dev/null 2>&1; then
       echo "✓ PostgreSQL ready"
       break
     fi
     if [ "$i" -eq 30 ]; then
       echo "❌ PostgreSQL did not become ready"
-      podman logs dbpulse-postgres
-      podman rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
+      "$engine" logs dbpulse-postgres
+      "$engine" rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
       exit 1
     fi
     sleep 1
   done
 
   for i in {1..30}; do
-    if podman exec dbpulse-mariadb mariadb -u dbpulse -psecret -D testdb -e "SELECT 1" > /dev/null 2>&1; then
+    if "$engine" exec dbpulse-mariadb mariadb -u dbpulse -psecret -D testdb -e "SELECT 1" > /dev/null 2>&1; then
       echo "✓ MariaDB ready"
       break
     fi
     if [ "$i" -eq 30 ]; then
       echo "❌ MariaDB did not become ready"
-      podman logs dbpulse-mariadb
-      podman rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
+      "$engine" logs dbpulse-mariadb
+      "$engine" rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
       exit 1
     fi
     sleep 1
@@ -250,8 +278,8 @@ test-failover:
   RUN_FAILOVER_TRANSITION_TESTS=1 cargo test --locked --test postgres_test test_postgres_pulse_transition_stop_start -- --ignored --nocapture --test-threads=1
   RUN_FAILOVER_TRANSITION_TESTS=1 cargo test --locked --test mariadb_test test_mariadb_pulse_transition_stop_start -- --ignored --nocapture --test-threads=1
 
-  bash scripts/test-server-modes.sh podman
-  podman rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
+  bash scripts/test-server-modes.sh "$engine"
+  "$engine" rm -f dbpulse-postgres dbpulse-mariadb > /dev/null 2>&1
   echo "✅ Failover transition tests complete!"
 
 # ===== TLS Testing =====
@@ -260,6 +288,7 @@ test-failover:
 test-tls:
   #!/usr/bin/env bash
   set -e
+  engine=${CONTAINER_ENGINE:-podman}
 
   echo "🔐 Setting up TLS testing environment..."
 
@@ -268,7 +297,7 @@ test-tls:
   TLS_CONTAINERS="dbpulse-postgres-tls dbpulse-mariadb-tls dbpulse-postgres-tls-mismatch dbpulse-mariadb-tls-mismatch"
 
   # Clean up any existing containers first
-  podman rm -f dbpulse-postgres dbpulse-mariadb $TLS_CONTAINERS 2>/dev/null || true
+  "$engine" rm -f dbpulse-postgres dbpulse-mariadb $TLS_CONTAINERS 2>/dev/null || true
 
   ./scripts/gen-certs.sh > /dev/null 2>&1
   chmod 644 .certs/mariadb/server.key .certs/mariadb/server-othername.key
@@ -287,9 +316,9 @@ test-tls:
   EOF
 
   echo "🚀 Starting TLS-enabled databases..."
-  podman build -t postgres-tls:test -f Dockerfile.postgres-tls . > /dev/null 2>&1
+  "$engine" build -t postgres-tls:test -f Dockerfile.postgres-tls . > /dev/null 2>&1
 
-  podman run -d --name dbpulse-postgres-tls \
+  "$engine" run -d --name dbpulse-postgres-tls \
     -e POSTGRES_USER=postgres \
     -e POSTGRES_PASSWORD=secret \
     -e POSTGRES_DB=testdb \
@@ -301,7 +330,7 @@ test-tls:
     -c ssl_ca_file=/var/lib/postgresql/ca.crt \
     -c ssl_min_protocol_version=TLSv1.2
 
-  podman run -d --name dbpulse-mariadb-tls \
+  "$engine" run -d --name dbpulse-mariadb-tls \
     -e MARIADB_USER=dbpulse \
     -e MARIADB_PASSWORD=secret \
     -e MARIADB_ROOT_PASSWORD=secret \
@@ -320,7 +349,7 @@ test-tls:
   # Same servers, but presenting a CA-signed certificate whose SAN does not
   # cover "localhost". Only the hostname check fails, which is the single
   # difference between verify-ca and verify-full.
-  podman run -d --name dbpulse-postgres-tls-mismatch \
+  "$engine" run -d --name dbpulse-postgres-tls-mismatch \
     -e POSTGRES_USER=postgres \
     -e POSTGRES_PASSWORD=secret \
     -e POSTGRES_DB=testdb \
@@ -332,7 +361,7 @@ test-tls:
     -c ssl_ca_file=/var/lib/postgresql/ca.crt \
     -c ssl_min_protocol_version=TLSv1.2
 
-  podman run -d --name dbpulse-mariadb-tls-mismatch \
+  "$engine" run -d --name dbpulse-mariadb-tls-mismatch \
     -e MARIADB_USER=dbpulse \
     -e MARIADB_PASSWORD=secret \
     -e MARIADB_ROOT_PASSWORD=secret \
@@ -351,34 +380,34 @@ test-tls:
   echo "⏳ Waiting for databases to be ready..."
 
   tls_teardown() {
-    podman rm -f $TLS_CONTAINERS > /dev/null 2>&1
+    "$engine" rm -f $TLS_CONTAINERS > /dev/null 2>&1
     rm -f Dockerfile.postgres-tls
   }
 
   wait_for_postgres() {
     for i in {1..30}; do
-      if podman exec "$1" pg_isready -U postgres > /dev/null 2>&1; then
+      if "$engine" exec "$1" pg_isready -U postgres > /dev/null 2>&1; then
         echo "✓ PostgreSQL ready ($1)"
         return 0
       fi
       sleep 1
     done
     echo "❌ PostgreSQL failed to start ($1)"
-    podman logs "$1"
+    "$engine" logs "$1"
     tls_teardown
     exit 1
   }
 
   wait_for_mariadb() {
     for i in {1..30}; do
-      if podman exec "$1" mariadb -u dbpulse -psecret -D testdb -e "SELECT 1" > /dev/null 2>&1; then
+      if "$engine" exec "$1" mariadb -u dbpulse -psecret -D testdb -e "SELECT 1" > /dev/null 2>&1; then
         echo "✓ MariaDB ready ($1)"
         return 0
       fi
       sleep 1
     done
     echo "❌ MariaDB failed to start ($1)"
-    podman logs "$1"
+    "$engine" logs "$1"
     tls_teardown
     exit 1
   }
@@ -408,7 +437,7 @@ test-tls:
 # Verify native remote write against real, disposable receivers
 test-remote-write *receivers:
   cargo build --locked
-  python3 scripts/test-remote-write.py target/debug/dbpulse {{receivers}}
+  python3 scripts/test-remote-write.py "${CARGO_TARGET_DIR:-target}/debug/dbpulse" {{receivers}}
 
 # Compare healthy-state resource use at the default monitor cadence on Linux
 bench-remote-write seconds="90":

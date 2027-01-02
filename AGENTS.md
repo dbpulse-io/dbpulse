@@ -95,6 +95,9 @@ single test.
   fixtures. Run `just test-failover` separately. Run the fixture suites
   sequentially because they reuse container names and host ports. PostgreSQL
   fixtures use version 19, including the Alpine TLS image.
+- Run `just coverage` with `grcov` and the Rust LLVM tools to measure the same
+  unit, database, failover, and receiver suites as CI. The LCOV report is
+  written to `target/coverage.lcov`.
 - Run `just metrics` to build the container image and start the local Podman
   dashboard stack. Check PostgreSQL, MariaDB, and Valkey under **Instance** in
   [Grafana](http://127.0.0.1:3002/). [Prometheus](http://127.0.0.1:9092/)
