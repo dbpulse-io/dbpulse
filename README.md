@@ -394,13 +394,20 @@ cooldown deadline. The probes continue while writing or delivering is blocked.
 Shutdown gives the sender a bounded opportunity to drain the existing queue.
 
 Run `just test-remote-write` to query samples written to disposable Prometheus,
-VictoriaMetrics Cluster, and Cortex receivers. On x86-64 Linux, run
+VictoriaMetrics Cluster, and Cortex receivers. The VictoriaMetrics suite checks
+restart-safe suspension and recovery against a local OAuth endpoint with an
+OpenSSL-generated certificate. It also checks tenant isolation after replay.
+On x86-64 Linux, run
 `just test-remote-write-faults` to check restart-safe backoff, credential
 rejection and rotation, HTTP throttling, a receiver outage past queue capacity,
 corruption recovery, and real disk and permission failures on a disposable
-filesystem. On Linux, `just bench-remote-write` compares resource use at the
-default cadence with pull-only dbpulse and dbpulse plus vmagent, then times
-backlog replay.
+filesystem. On Linux, `just bench-remote-write` compares pull-only dbpulse,
+native remote write, and dbpulse with vmagent at the default cadence. It then
+measures both senders during a 15-minute outage and replay against the same
+VictoriaMetrics cluster at a one-second cadence. It reports CPU, peak RSS,
+disk writes, probe gaps, time to the first replayed sample, and the replay
+rate from samples received by the cluster. Use `just bench-remote-write 31 90`
+for a shorter run.
 
 ### Environment variables
 

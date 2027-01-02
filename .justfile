@@ -439,10 +439,10 @@ test-remote-write *receivers:
   cargo build --locked
   python3 scripts/test-remote-write.py "${CARGO_TARGET_DIR:-target}/debug/dbpulse" {{receivers}}
 
-# Compare healthy-state resource use at the default monitor cadence on Linux
-bench-remote-write seconds="90":
+# Compare healthy, outage, and replay resource use against VictoriaMetrics on Linux
+bench-remote-write seconds="90" outage="900":
   cargo build --release --locked
-  python3 scripts/test-remote-write.py target/release/dbpulse --benchmark-seconds {{seconds}}
+  python3 scripts/test-remote-write.py "${CARGO_TARGET_DIR:-target}/release/dbpulse" --benchmark-seconds {{quote(seconds)}} --outage-seconds {{quote(outage)}}
 
 # Exercise throttling, queue limits, corruption and filesystem faults on Linux
 test-remote-write-faults seconds="60":

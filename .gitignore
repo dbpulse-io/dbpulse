@@ -1,6 +1,7 @@
 **/*.rs.bk
 rpm
 /target/
+/scripts/__pycache__/
 **/*.rs.bk
 .DS_Store
 .claude/
