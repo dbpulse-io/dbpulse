@@ -77,6 +77,11 @@ pub(super) async fn run(
                 return;
             }
         };
+        // The clock can step backward while an already loaded batch waits for
+        // pacing or authorization. Let the spool hold it until it is due again.
+        if batch.timestamp > super::now_millis() {
+            continue;
+        }
         let position = batch.position;
         next_send = Instant::now() + config.pacing;
         if last_sent == Some(position) {

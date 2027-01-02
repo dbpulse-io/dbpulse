@@ -56,6 +56,7 @@ struct Frame {
 
 pub(super) struct Pending {
     pub position: Position,
+    pub timestamp: i64,
     pub body: Vec<u8>,
 }
 
@@ -345,6 +346,7 @@ impl Queue {
             }
             return Ok(Some(Pending {
                 position: self.cursor,
+                timestamp: segment.timestamp,
                 body,
             }));
         }
