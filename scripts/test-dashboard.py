@@ -2,7 +2,7 @@
 """Validate grafana/dashboard.json and replay incidents through its queries.
 
 Structure: panel IDs, grid, collapsed rows, datasources, variables, and every
-metric name against src/metrics.rs. Behaviour: promtool evaluates the
+metric name against the Rust metrics modules. Behaviour: promtool evaluates the
 dashboard's own PromQL against synthetic series, including the SQLx 0.9.0
 connection regression. Set PROMTOOL to use a local binary, or CONTAINER_ENGINE
 to choose between podman and docker.
@@ -72,7 +72,9 @@ def check_structure():
             base = panel["fieldConfig"]["defaults"]["thresholds"]["steps"][0]
             assert base == {"color": "#8e8e8e", "value": None}, f'{panel["title"]} colours missing data'
 
-    source = (ROOT / "src/metrics.rs").read_text()
+    metrics = ROOT / "src/metrics.rs"
+    sources = [metrics, *sorted(metrics.with_suffix("").glob("*.rs"))]
+    source = "\n".join(path.read_text() for path in sources)
     exported = set(re.findall(r'"(dbpulse_[a-z0-9_]+)"', source))
     lookups = {v["name"]: v["definition"] for v in DASHBOARD["templating"]["list"] if v["type"] == "query"}
     assert lookups == {

@@ -1,5 +1,18 @@
 //! Collect and expose probe metrics in a process-wide Prometheus registry.
 
+mod database;
+mod tls;
+
+pub use database::{
+    BLOCKED_SESSIONS, DATABASE_HOST_INFO, DATABASE_SIZE_BYTES, DATABASE_UPTIME_SECONDS,
+    DATABASE_VERSION_INFO, DB_READONLY, REPLICATION_LAG, ROWS_AFFECTED, RW_ROW_CONTENTION,
+    TABLE_MAINTENANCE_ERRORS, TABLE_RECREATED, TABLE_ROWS, TABLE_SIZE_BYTES,
+};
+pub use tls::{
+    TLS_CERT_EXPIRY_DAYS, TLS_CERT_PROBE_ERRORS, TLS_CONNECTION_ERRORS, TLS_HANDSHAKE_DURATION,
+    TLS_INFO, TLS_TCP_DURATION,
+};
+
 use prometheus::{
     Encoder, Histogram, HistogramOpts, HistogramVec, IntCounter, IntCounterVec, IntGauge,
     IntGaugeVec, Registry, opts, register_histogram_vec_with_registry,
@@ -83,18 +96,6 @@ pub static OPERATION_FAILURE_DURATION: LazyLock<HistogramVec> = LazyLock::new(||
     .or_exit("failed operation histogram can be created")
 });
 
-pub static TLS_TCP_DURATION: LazyLock<HistogramVec> = LazyLock::new(|| {
-    register_histogram_vec_with_registry!(
-        latency(
-            "dbpulse_tls_probe_tcp_connect_duration_seconds",
-            "Certificate probe TCP connection time including address resolution"
-        ),
-        &["database"],
-        &REGISTRY
-    )
-    .or_exit("probe TCP histogram can be created")
-});
-
 pub static PULSE: LazyLock<IntGauge> = LazyLock::new(|| {
     register_int_gauge_with_registry!("dbpulse_pulse", "1 ok, 0 error", &REGISTRY)
         .or_exit("metric can be created")
@@ -109,101 +110,6 @@ pub static RUNTIME: LazyLock<Histogram> = LazyLock::new(|| {
 });
 
 // TLS-specific metrics
-pub static TLS_HANDSHAKE_DURATION: LazyLock<HistogramVec> = LazyLock::new(|| {
-    register_histogram_vec_with_registry!(
-        latency(
-            "dbpulse_tls_handshake_duration_seconds",
-            "Rustls negotiation on a fresh certificate probe, in seconds"
-        ),
-        &["database"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-pub static TLS_CONNECTION_ERRORS: LazyLock<IntCounterVec> = LazyLock::new(|| {
-    register_int_counter_vec_with_registry!(
-        opts!(
-            "dbpulse_tls_connection_errors_total",
-            "Total TLS connection errors by type"
-        ),
-        &["database", "error_type"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-pub static TLS_INFO: LazyLock<IntGaugeVec> = LazyLock::new(|| {
-    register_int_gauge_vec_with_registry!(
-        opts!(
-            "dbpulse_tls_info",
-            "TLS connection info (version, cipher) - value is always 1"
-        ),
-        &["database", "version", "cipher"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-pub static TLS_CERT_EXPIRY_DAYS: LazyLock<IntGaugeVec> = LazyLock::new(|| {
-    register_int_gauge_vec_with_registry!(
-        opts!(
-            "dbpulse_tls_cert_expiry_days",
-            "Days until TLS certificate expiration (negative if expired)"
-        ),
-        &["database"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-pub static TLS_CERT_PROBE_ERRORS: LazyLock<IntCounterVec> = LazyLock::new(|| {
-    register_int_counter_vec_with_registry!(
-        opts!(
-            "dbpulse_tls_cert_probe_errors_total",
-            "Total certificate probe errors by type (connection, handshake, parse, timeout)"
-        ),
-        &["database", "error_type"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-pub static DATABASE_VERSION_INFO: LazyLock<IntGaugeVec> = LazyLock::new(|| {
-    register_int_gauge_vec_with_registry!(
-        opts!(
-            "dbpulse_database_version_info",
-            "Database server version info (value is always 1)"
-        ),
-        &["database", "version"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-pub static DATABASE_HOST_INFO: LazyLock<IntGaugeVec> = LazyLock::new(|| {
-    register_int_gauge_vec_with_registry!(
-        opts!(
-            "dbpulse_database_host_info",
-            "Server address or hostname (value is always 1)"
-        ),
-        &["database", "host"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-pub static DATABASE_UPTIME_SECONDS: LazyLock<IntGaugeVec> = LazyLock::new(|| {
-    register_int_gauge_vec_with_registry!(
-        opts!(
-            "dbpulse_database_uptime_seconds",
-            "How long (in seconds) the database has been up"
-        ),
-        &["database"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
 
 pub static LAST_RUNTIME_MS: LazyLock<IntGaugeVec> = LazyLock::new(|| {
     register_int_gauge_vec_with_registry!(
@@ -217,7 +123,6 @@ pub static LAST_RUNTIME_MS: LazyLock<IntGaugeVec> = LazyLock::new(|| {
     .or_exit("metric can be created")
 });
 
-// Critical Priority Metrics
 pub static DB_ERRORS: LazyLock<IntCounterVec> = LazyLock::new(|| {
     register_int_counter_vec_with_registry!(
         opts!("dbpulse_errors_total", "Total database errors by type"),
@@ -250,19 +155,6 @@ pub static CONNECTION_DURATION: LazyLock<Histogram> = LazyLock::new(|| {
     .or_exit("metric can be created")
 });
 
-// High Priority Metrics
-pub static ROWS_AFFECTED: LazyLock<IntCounterVec> = LazyLock::new(|| {
-    register_int_counter_vec_with_registry!(
-        opts!(
-            "dbpulse_rows_affected_total",
-            "Total rows affected by operations"
-        ),
-        &["database", "operation"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
 pub static ITERATIONS_TOTAL: LazyLock<IntCounterVec> = LazyLock::new(|| {
     register_int_counter_vec_with_registry!(
         opts!(
@@ -287,143 +179,12 @@ pub static LAST_SUCCESS: LazyLock<IntGaugeVec> = LazyLock::new(|| {
     .or_exit("metric can be created")
 });
 
-// Medium Priority Metrics
-pub static TABLE_SIZE_BYTES: LazyLock<IntGaugeVec> = LazyLock::new(|| {
-    register_int_gauge_vec_with_registry!(
-        opts!(
-            "dbpulse_table_size_bytes",
-            "Approximate table size in bytes"
-        ),
-        &["database", "table"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-pub static TABLE_ROWS: LazyLock<IntGaugeVec> = LazyLock::new(|| {
-    register_int_gauge_vec_with_registry!(
-        opts!("dbpulse_table_rows", "Approximate row count"),
-        &["database", "table"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-pub static TABLE_RECREATED: LazyLock<IntCounterVec> = LazyLock::new(|| {
-    register_int_counter_vec_with_registry!(
-        opts!(
-            "dbpulse_table_recreated_total",
-            "Times the monitoring table vanished mid-check and was recreated"
-        ),
-        &["database"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-/// Times the read-back row had been overwritten by another dbpulse instance.
-///
-/// Instances share one table and `--range` does not partition the ID space, so
-/// two monitors eventually choose the same row. That is expected on a
-/// multi-instance deployment and is not a database fault, but it is worth
-/// seeing: a high rate means `--range` is too small for the number of
-/// instances, and a nonzero value on a single-instance deployment means
-/// something else is writing to the table.
-pub static RW_ROW_CONTENTION: LazyLock<IntCounterVec> = LazyLock::new(|| {
-    register_int_counter_vec_with_registry!(
-        opts!(
-            "dbpulse_rw_row_contention_total",
-            "Times the read/write check row was overwritten by another writer"
-        ),
-        &["database"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-/// Failures of best-effort table maintenance.
-///
-/// The `DROP TABLE` that keeps the monitoring table from growing without bound
-/// is deliberately not fatal -- a monitor that stops reporting because it could
-/// not tidy up is worse than one carrying a slightly large table. But
-/// discarding the error entirely means a permission change or a lock that
-/// blocks maintenance forever is invisible until the table has grown large
-/// enough to cause a real outage. Count it so it can be alerted on.
-pub static TABLE_MAINTENANCE_ERRORS: LazyLock<IntCounterVec> = LazyLock::new(|| {
-    register_int_counter_vec_with_registry!(
-        opts!(
-            "dbpulse_table_maintenance_errors_total",
-            "Failures of the periodic monitoring-table maintenance, by operation"
-        ),
-        &["database", "operation"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
 pub static PANICS_RECOVERED: LazyLock<IntCounter> = LazyLock::new(|| {
     register_int_counter_with_registry!(
         opts!(
             "dbpulse_panics_recovered_total",
             "Total panics recovered from"
         ),
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-pub static DB_READONLY: LazyLock<IntGaugeVec> = LazyLock::new(|| {
-    register_int_gauge_vec_with_registry!(
-        opts!(
-            "dbpulse_database_readonly",
-            "1 if database is in read-only mode"
-        ),
-        &["database"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-// Replication and Performance Metrics
-pub static REPLICATION_LAG: LazyLock<IntGaugeVec> = LazyLock::new(|| {
-    register_int_gauge_vec_with_registry!(
-        opts!(
-            "dbpulse_replication_lag_seconds",
-            "Replication lag in seconds (for replicas)"
-        ),
-        &["database"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-/// Sessions currently *waiting* on a lock.
-///
-/// Named for what the query measures. It counts the victims of contention, not
-/// the culprits: PostgreSQL selects `wait_event_type = 'Lock'` and MySQL
-/// selects processlist states matching `lock`, both of which are sessions that
-/// are stuck. A single blocking transaction can produce many blocked sessions,
-/// so reading this as "queries blocking others" overstates the cause and
-/// understates nothing.
-pub static BLOCKED_SESSIONS: LazyLock<IntGaugeVec> = LazyLock::new(|| {
-    register_int_gauge_vec_with_registry!(
-        opts!(
-            "dbpulse_blocked_sessions",
-            "Number of sessions currently waiting on a lock"
-        ),
-        &["database"],
-        &REGISTRY
-    )
-    .or_exit("metric can be created")
-});
-
-pub static DATABASE_SIZE_BYTES: LazyLock<IntGaugeVec> = LazyLock::new(|| {
-    register_int_gauge_vec_with_registry!(
-        opts!(
-            "dbpulse_database_size_bytes",
-            "Total database size in bytes"
-        ),
-        &["database"],
         &REGISTRY
     )
     .or_exit("metric can be created")
