@@ -205,12 +205,14 @@ def states():
     """Health and history never turn a replica into an outage or silence into health."""
     def pulse(instance, values, readonly, iterations="1+1x79", up="1x80", **labels):
         labels["instance"] = instance
-        return [
+        inputs = [
             series("dbpulse_pulse", values, **labels),
-            series("up", up, **labels),
             series("dbpulse_database_readonly", readonly, database="postgres", **labels),
             series("dbpulse_iterations_total", iterations, database="postgres", status="success", **labels),
         ]
+        if up is not None:
+            inputs.append(series("up", up, **labels))
+        return inputs
 
     health, history = target(1), target(2)
     inputs = (
@@ -221,6 +223,8 @@ def states():
         # A scrape between the two gauge updates of a failing pulse.
         + pulse("torn", "1x40 0x39", "0x80")
         + pulse("gone", "1x40 stale", "0x40 stale", "1+1x40 stale", "1x40 0x39")
+        # A push-only receiver has probe data without scraper-generated up.
+        + pulse("push", "1x40 stale", "0x40 stale", "1+1x40 stale", up=None)
         # A three-minute scrape outage that recovers inside one coarse cell.
         + pulse("gap", "1x69 stale _x5 1x4", "0x69 stale _x5 0x4", "1+1x69 stale _x5 76+1x4", "1x69 0x6 1x3")
         # The same job and instance scraped in two environments.
@@ -296,6 +300,10 @@ def states():
         case(history, "38m", {"": 1}, "blip", interval="1m"),
         case(history, "39m", {"": -1}, "gap", interval="5m"),
         case(health, "39m", {"": 1}, "gap"),
+        case(health, "10m", {"": 1}, "push"),
+        case(history, "10m", {"": 1}, "push"),
+        case(health, "30m", {"": -1}, "push"),
+        case(history, "30m", {"": -1}, "push"),
         case(target(3), "30m", {}, "starting"),
         case(target(3), "30m", {'instance="replica", job="j", database="postgres"': 1}, "replica"),
     ]

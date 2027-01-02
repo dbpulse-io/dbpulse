@@ -65,7 +65,7 @@ def container(stack, name, image, listen, *arguments, network=None, mount=None):
     if listen:
         flags.extend(("-p", f"127.0.0.1::{listen}/tcp"))
     command("run", *flags, image, *arguments, stdout=subprocess.DEVNULL)
-    stack.callback(command, "rm", "-f", "-t", "1", name, stdout=subprocess.DEVNULL)
+    stack.callback(command, "rm", "-f", name, stdout=subprocess.DEVNULL)
     if not listen:
         return None
     published = command("port", name, f"{listen}/tcp", capture_output=True).stdout.strip()
@@ -450,7 +450,7 @@ def verify_disk_exhaustion(binary, name, valkey, url, stack):
             "--tmpfs", "/spool:rw,size=512k,mode=0700",
             "-v", f"{binary}:/dbpulse:ro,Z", "--entrypoint=/dbpulse",
             "docker.io/library/alpine:3.23", *args, stdout=subprocess.DEVNULL)
-    stack.callback(command, "rm", "-f", "-t", "1", name, stdout=subprocess.DEVNULL)
+    stack.callback(command, "rm", "-f", name, stdout=subprocess.DEVNULL)
 
     def caught_disk_fault(start):
         samples = metrics_at(listen)
@@ -510,7 +510,7 @@ def add_vmagent(stack, root, listen, write_url, name):
         f"-httpListenAddr=127.0.0.1:{port()}", "-promscrape.config=/etc/vmagent.yml",
         f"-remoteWrite.url={write_url}", stdout=subprocess.DEVNULL,
     )
-    stack.callback(command, "rm", "-f", "-t", "1", name, stdout=subprocess.DEVNULL)
+    stack.callback(command, "rm", "-f", name, stdout=subprocess.DEVNULL)
     return int(command("inspect", "--format", "{{.State.Pid}}", name, capture_output=True).stdout)
 
 
