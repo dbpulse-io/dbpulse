@@ -26,7 +26,7 @@ The GitHub repository is `dbpulse-io/dbpulse`.
 | Probe scheduling, result metrics, and JSON records | [Probe loop](src/pulse/probe.rs), [probe metrics](src/pulse/probe/metrics.rs), [pulse record](src/pulse/record.rs) |
 | Database checks and connection policy | [Drivers](src/queries.rs), [TLS policy and certificate cache](src/tls.rs) |
 | Metrics, dashboards, and alert rules | [Metric registry](src/metrics.rs), [Grafana](grafana/), [dashboard guide](grafana/README.md) |
-| Remote write | [Configuration](src/remote_write/config.rs), [sender](src/remote_write/sender.rs), [credentials](src/remote_write/sender/auth.rs), [retry state](src/remote_write/retry.rs), [spool](src/remote_write/spool.rs), [file I/O](src/remote_write/spool/storage.rs) |
+| Remote write | [CLI](src/cli/remote.rs), [configuration](src/remote_write/config.rs), [sender](src/remote_write/sender.rs), [credentials](src/remote_write/sender/auth.rs), [retry state](src/remote_write/retry.rs), [spool](src/remote_write/spool.rs), [file I/O](src/remote_write/spool/storage.rs) |
 | Integration fixtures and packaging | [Just recipes](.justfile), [TLS fixtures](TLS_TESTING.md), [CI](.github/workflows/build.yml), [Dockerfile](Dockerfile) |
 
 - Keep the binary focused on CLI startup and process signals. Put monitoring
@@ -73,6 +73,8 @@ single test.
 
 - Keep remote write opt-in. Without a receiver URL, the monitor serves its
   probes and `/metrics` without starting a spool worker.
+- Keep remote-write flags in `dbpulse remote` and preserve the
+  `DBPULSE_REMOTE_WRITE_*` environment configuration for service deployments.
 - Persist snapshots before sending. Keep outage buffering on disk within the
   configured quota, keep the newest samples at quota, and persist acknowledgement
   progress before reclaiming a delivered batch. Preserve probe scheduling if

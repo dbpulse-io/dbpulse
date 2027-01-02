@@ -181,16 +181,12 @@ def test(binary, mode):
         local_port = port()
         url, ready = unblocked_receiver(stack, f"http://127.0.0.1:{write_port}{write_path}")
         env = {name: value for name, value in os.environ.items() if not name.startswith("DBPULSE_")}
-        args = [
-            binary, "--dsn", f"valkey://tcp(127.0.0.1:{valkey})/0",
-            "--listen", "127.0.0.1", "--port", str(local_port), "--interval", "1",
-            "--remote-write-url", url, "--remote-write-instance", INSTANCE,
-            "--remote-write-client-id", "test-client", "--remote-write-queue-dir", str(storage),
-        ]
+        args = [binary, *remote_write_args(valkey, local_port, url, storage, INSTANCE),
+                "--client-id", "test-client"]
         if headers:
             header_file = scratch / "headers"
             header_file.write_text("".join(f"{k}: {v}\n" for k, v in headers.items()))
-            args.extend(("--remote-write-headers-file", str(header_file)))
+            args.extend(("--headers-file", str(header_file)))
         def samples(query, when):
             params = urlencode({"query": query, "time": when})
             body = json.loads(fetch(f"http://127.0.0.1:{read_port}{read_path}?{params}", headers))
@@ -255,10 +251,9 @@ def metrics_at(listen):
 
 def remote_write_args(valkey, listen, url, spool, instance):
     return [
-        "--dsn", f"valkey://tcp(127.0.0.1:{valkey})/0",
+        "remote", "--dsn", f"valkey://tcp(127.0.0.1:{valkey})/0",
         "--listen", "127.0.0.1", "--port", str(listen), "--interval", "1",
-        "--remote-write-url", url, "--remote-write-instance", instance,
-        "--remote-write-queue-dir", str(spool),
+        "--url", url, "--instance", instance, "--queue-dir", str(spool),
     ]
 
 
@@ -371,10 +366,10 @@ def verify_outage(binary, scratch, valkey, write_url, read_url, env, stack, seco
     listen = port()
     quota = 256 * 1024
     args = [binary, *remote_write_args(valkey, listen, url, spool, "fault-test"),
-            "--remote-write-bearer-token-file", str(token)]
+            "--bearer-token-file", str(token)]
 
     with log.open("w") as errors, subprocess.Popen(
-        [*args, "--remote-write-queue-max-bytes", str(quota)],
+        [*args, "--queue-max-bytes", str(quota)],
         env=env, stdout=subprocess.DEVNULL, stderr=errors,
     ) as process:
         try:
@@ -519,10 +514,7 @@ def benchmark_replay(binary, scratch, valkey, write_url, env, stack):
     listen = port()
     spool = scratch / "recovery"
     args = ["taskset", "-c", str(min(os.sched_getaffinity(0))), binary,
-            "--dsn", f"valkey://tcp(127.0.0.1:{valkey})/0",
-            "--listen", "127.0.0.1", "--port", str(listen), "--interval", "1",
-            "--remote-write-url", blocked_url, "--remote-write-instance", "benchmark-recovery",
-            "--remote-write-queue-dir", str(spool)]
+            *remote_write_args(valkey, listen, blocked_url, spool, "benchmark-recovery")]
     local = f"http://127.0.0.1:{listen}/metrics"
     with subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL) as process:
         try:
@@ -562,12 +554,14 @@ def benchmark(binary, seconds):
         results = {}
         for mode in ("pull", "native", "vmagent"):
             listen = port()
-            args = ["taskset", "-c", str(min(os.sched_getaffinity(0))), binary,
-                    "--dsn", f"valkey://tcp(127.0.0.1:{valkey})/0",
-                    "--listen", "127.0.0.1", "--port", str(listen)]
+            args = ["taskset", "-c", str(min(os.sched_getaffinity(0))), binary]
             if mode == "native":
-                args.extend(("--remote-write-url", write_url, "--remote-write-instance", "benchmark",
-                             "--remote-write-queue-dir", str(scratch / "spool")))
+                args.append("remote")
+            args.extend(("--dsn", f"valkey://tcp(127.0.0.1:{valkey})/0",
+                         "--listen", "127.0.0.1", "--port", str(listen)))
+            if mode == "native":
+                args.extend(("--url", write_url, "--instance", "benchmark",
+                             "--queue-dir", str(scratch / "spool")))
             metrics_url = f"http://127.0.0.1:{listen}/metrics"
             log = scratch / f"{mode}.log"
             with log.open("w") as output, subprocess.Popen(args, env=env, stdout=output) as process, ExitStack() as agent:

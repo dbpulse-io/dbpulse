@@ -16,13 +16,11 @@ use tokio::{
     time::{MissedTickBehavior, interval_at, timeout},
 };
 
-pub(crate) use config::args;
-
 pub(crate) struct RemoteWriteConfig(config::Config);
 
 impl RemoteWriteConfig {
-    pub(crate) fn parse(matches: &clap::ArgMatches, interval: u16) -> Result<Option<Self>> {
-        Ok(config::Config::parse(matches, interval)?.map(Self))
+    pub(crate) fn parse(matches: &clap::ArgMatches, interval: u16) -> Result<Self> {
+        config::Config::parse(matches, interval).map(Self)
     }
 
     pub(crate) fn start(self) -> Result<Exporter> {

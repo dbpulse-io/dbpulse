@@ -2,7 +2,7 @@
 
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
-use clap::{Arg, ArgMatches, Command, value_parser};
+use clap::ArgMatches;
 use reqwest::{
     Certificate, Client, Url,
     header::{HeaderMap, HeaderName, HeaderValue},
@@ -158,12 +158,12 @@ fn header_value(value: &str) -> Result<HeaderValue> {
 }
 
 impl Config {
-    pub fn parse(matches: &ArgMatches, probe_interval: u16) -> Result<Option<Self>> {
+    pub fn parse(matches: &ArgMatches, probe_interval: u16) -> Result<Self> {
         let string = |key: &str| matches.get_one::<String>(key);
         let path = |key: &str| matches.get_one::<PathBuf>(key);
         let number = |key: &str, default| matches.get_one::<u64>(key).copied().unwrap_or(default);
-        let secret = |value, file| -> Result<Option<Secret>> {
-            let value = match std::env::var(env(value)) {
+        let secret = |variable, file| -> Result<Option<Secret>> {
+            let value = match std::env::var(variable) {
                 Ok(value) => Some(value),
                 Err(std::env::VarError::NotPresent) => None,
                 Err(std::env::VarError::NotUnicode(_)) => {
@@ -177,23 +177,20 @@ impl Config {
                 _ => anyhow::bail!("choose one credential source"),
             }
         };
-        let Some(raw) = string("remote-write-url") else {
-            return Ok(None);
-        };
+        let raw = string("url").context("remote write needs a receiver URL")?;
         let url = endpoint(raw)?;
-        let directory = path("remote-write-queue-dir")
+        let directory = path("queue-dir")
             .context("remote write needs a queue directory")?
             .clone();
-        let instance =
-            string("remote-write-instance").context("remote write needs an instance label")?;
+        let instance = string("instance").context("remote write needs an instance label")?;
         let mut labels = vec![
             ("instance".to_owned(), instance.clone()),
             (
                 "job".to_owned(),
-                string("remote-write-job").map_or_else(|| "dbpulse".into(), Clone::clone),
+                string("job").map_or_else(|| "dbpulse".into(), Clone::clone),
             ),
         ];
-        if let Some(id) = string("remote-write-client-id") {
+        if let Some(id) = string("client-id") {
             labels.push(("client_id".into(), id.clone()));
         }
         ensure!(
@@ -203,9 +200,9 @@ impl Config {
             "invalid remote write label length"
         );
         labels.sort_unstable();
-        let timeout = Duration::from_secs(number("remote-write-timeout", 10));
-        let ca = path("remote-write-ca-file");
-        let headers = headers(path("remote-write-headers-file"))?;
+        let timeout = Duration::from_secs(number("timeout", 10));
+        let ca = path("ca-file");
+        let headers = headers(path("headers-file"))?;
         let auth = authentication(matches, timeout, ca, secret)?;
         ensure!(
             matches!(auth, Auth::None)
@@ -231,24 +228,20 @@ impl Config {
         for (name, value) in fields {
             identity.update(serde_json::to_vec(&(name.as_str(), value.as_bytes()))?);
         }
-        Ok(Some(Self {
+        Ok(Self {
             url,
             directory,
             labels,
-            quota: number("remote-write-queue-max-bytes", 256 * 1024 * 1024),
-            samples: usize::try_from(number("remote-write-batch-samples", 1_000))?,
-            interval: Duration::from_secs(number(
-                "remote-write-sample-interval",
-                u64::from(probe_interval),
-            )),
-            pacing: Duration::from_secs(1)
-                / u32::try_from(number("remote-write-requests-per-second", 4))?,
-            drain: Duration::from_secs(number("remote-write-drain-timeout", 2)),
+            quota: number("queue-max-bytes", 256 * 1024 * 1024),
+            samples: usize::try_from(number("batch-samples", 1_000))?,
+            interval: Duration::from_secs(number("sample-interval", u64::from(probe_interval))),
+            pacing: Duration::from_secs(1) / u32::try_from(number("requests-per-second", 4))?,
+            drain: Duration::from_secs(number("drain-timeout", 2)),
             client: client(timeout, ca)?,
             headers,
             auth,
             identity: URL_SAFE_NO_PAD.encode(identity.finalize()),
-        }))
+        })
     }
 }
 
@@ -260,13 +253,10 @@ fn authentication<'a>(
 ) -> Result<Auth> {
     let string = |key: &str| matches.get_one::<String>(key);
     let path = |key: &str| matches.get_one::<PathBuf>(key);
-    let bearer = secret(
-        "remote-write-bearer-token",
-        "remote-write-bearer-token-file",
-    )?;
-    let password = secret("remote-write-password", "remote-write-password-file")?;
-    let username = string("remote-write-username");
-    let oauth = string("remote-write-oauth-token-url");
+    let bearer = secret("DBPULSE_REMOTE_WRITE_BEARER_TOKEN", "bearer-token-file")?;
+    let password = secret("DBPULSE_REMOTE_WRITE_PASSWORD", "password-file")?;
+    let username = string("username");
+    let oauth = string("oauth-token-url");
     match (bearer, username, password, oauth) {
         (Some(secret), None, None, None) => Ok(Auth::Bearer(secret)),
         (None, Some(user), Some(secret), None) => Ok(Auth::Basic(user.clone(), secret)),
@@ -278,134 +268,19 @@ fn authentication<'a>(
             );
             Ok(Auth::ClientCredentials {
                 url,
-                client: client(timeout, path("remote-write-oauth-ca-file").or(ca))?,
-                id: string("remote-write-oauth-client-id")
+                client: client(timeout, path("oauth-ca-file").or(ca))?,
+                id: string("oauth-client-id")
                     .context("missing OAuth client ID")?
                     .clone(),
                 secret: secret(
-                    "remote-write-oauth-client-secret",
-                    "remote-write-oauth-client-secret-file",
+                    "DBPULSE_REMOTE_WRITE_OAUTH_CLIENT_SECRET",
+                    "oauth-client-secret-file",
                 )?
                 .context("missing OAuth client secret")?,
-                scope: string("remote-write-oauth-scope").cloned(),
+                scope: string("oauth-scope").cloned(),
             })
         }
         (None, None, None, None) => Ok(Auth::None),
         _ => anyhow::bail!("choose one complete remote write authentication method"),
     }
-}
-
-pub(crate) fn args(mut command: Command) -> Command {
-    command = command.arg(
-        Arg::new("remote-write-url")
-            .long("remote-write-url")
-            .env("DBPULSE_REMOTE_WRITE_URL")
-            .help("Enable remote write to this full receiver URL")
-            .hide_env_values(true)
-            .requires_all(["remote-write-queue-dir", "remote-write-instance"]),
-    );
-    for (suffix, help) in [
-        ("instance", "Stable source instance label"),
-        ("job", "Remote job label (default dbpulse)"),
-        ("client-id", "Optional client grouping label"),
-        ("username", "HTTP Basic username"),
-        ("oauth-token-url", "OAuth client credentials token endpoint"),
-        ("oauth-client-id", "OAuth client identifier"),
-        ("oauth-scope", "Space-delimited OAuth scopes"),
-    ] {
-        let key = format!("remote-write-{suffix}");
-        let parent = if suffix.starts_with("oauth-") && suffix != "oauth-token-url" {
-            "remote-write-oauth-token-url"
-        } else {
-            "remote-write-url"
-        };
-        command = command.arg(argument(key, help).requires(parent).hide_env_values(true));
-    }
-    for (suffix, help) in [
-        ("queue-dir", "Dedicated persistent queue directory"),
-        (
-            "ca-file",
-            "Additional receiver CA certificates in PEM format",
-        ),
-        (
-            "headers-file",
-            "Additional HTTP headers, one Name: Value per line",
-        ),
-        ("bearer-token-file", "Bearer token file"),
-        ("password-file", "Basic authentication password file"),
-        ("oauth-client-secret-file", "OAuth client secret file"),
-        (
-            "oauth-ca-file",
-            "Additional token endpoint CA certificates in PEM format",
-        ),
-    ] {
-        let parent = if suffix.starts_with("oauth-") {
-            "remote-write-oauth-token-url"
-        } else {
-            "remote-write-url"
-        };
-        command = command.arg(
-            argument(format!("remote-write-{suffix}"), help)
-                .requires(parent)
-                .value_parser(value_parser!(PathBuf)),
-        );
-    }
-    numeric_args(command)
-}
-
-fn numeric_args(mut command: Command) -> Command {
-    for (suffix, help, min, max) in [
-        (
-            "queue-max-bytes",
-            "Queue byte limit (default 256 MiB)",
-            16_384,
-            u64::MAX,
-        ),
-        (
-            "batch-samples",
-            "Maximum samples per HTTP request (default 1000)",
-            1,
-            10_000,
-        ),
-        (
-            "sample-interval",
-            "Seconds between snapshots (default probe interval)",
-            1,
-            86_400,
-        ),
-        (
-            "requests-per-second",
-            "Maximum writes per second (default 4)",
-            1,
-            1_000,
-        ),
-        (
-            "timeout",
-            "HTTP request deadline in seconds (default 10)",
-            1,
-            300,
-        ),
-        (
-            "drain-timeout",
-            "Shutdown drain seconds (default 2)",
-            0,
-            300,
-        ),
-    ] {
-        command = command.arg(
-            argument(format!("remote-write-{suffix}"), help)
-                .requires("remote-write-url")
-                .value_parser(value_parser!(u64).range(min..=max)),
-        );
-    }
-    command
-}
-
-fn env(key: &str) -> String {
-    format!("DBPULSE_{}", key.replace('-', "_").to_ascii_uppercase())
-}
-
-fn argument(key: String, help: &'static str) -> Arg {
-    let variable = env(&key);
-    Arg::new(key.clone()).long(key).env(variable).help(help)
 }

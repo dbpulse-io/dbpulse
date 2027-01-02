@@ -126,6 +126,7 @@ fn parse_dsn(input: &str) -> Result<DSN> {
 ///
 /// Returns an error if the DSN is invalid or required parameters are missing
 pub fn dispatch(matches: &ArgMatches) -> Result<Action> {
+    let matches = matches.subcommand_matches("remote").unwrap_or(matches);
     // Extract DSN
     let dsn_str = matches
         .get_one::<String>("dsn")

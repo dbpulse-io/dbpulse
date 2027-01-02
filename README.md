@@ -273,58 +273,62 @@ dbpulse --dsn "postgres://user:pass@tcp(db.example.com:5432)/dbpulse?sslmode=ver
 
 ### Prometheus remote write
 
-Remote write is off by default. To enable it, set a full Remote Write 1.0
-receiver URL, a persistent queue directory and an instance name unique within
-the destination. dbpulse samples its registry directly at the probe interval
+Remote write is off by default. Use `dbpulse remote` with a full Remote Write
+1.0 receiver URL, a persistent queue directory and an instance name unique
+within the destination. Run `dbpulse remote --help` for configuration examples.
+dbpulse samples its registry directly at the probe interval
 (30 seconds by default) and delivers to the receiver itself. You can use this
 mode without a separate scraper for dbpulse. The local `/metrics` endpoint is
 available in either mode. For outbound-only monitoring, bind it with
 `--listen 127.0.0.1`.
 
 ```sh
-dbpulse --dsn 'valkey://tcp(127.0.0.1:6379)/0' --listen 127.0.0.1 \
-  --remote-write-url https://metrics.example.net/insert/42/prometheus/api/v1/write \
-  --remote-write-instance west-valkey --remote-write-queue-dir /var/lib/dbpulse/west-valkey
+dbpulse remote --dsn 'valkey://tcp(cache.example.com:6379)/0?sslmode=verify-full' \
+  --listen 127.0.0.1 --url https://metrics.example.com/insert/42/prometheus/api/v1/write \
+  --instance west-valkey --queue-dir /var/lib/dbpulse/west-valkey
 ```
 
 Prometheus uses `/api/v1/write` with `--web.enable-remote-write-receiver`.
 VictoriaMetrics Cluster accepts writes at vminsert as shown above. Cortex uses
 `/api/v1/push`; a trusted deployment can set `X-Scope-OrgID: <tenant>` in a
-file passed to `--remote-write-headers-file`. An authenticated gateway can set
-tenant routing. Use `--remote-write-job` (default `dbpulse`) and optional
-`--remote-write-client-id` to group installations in queries.
+file passed to `--headers-file`. An authenticated gateway can set tenant routing.
+Use `--job` (default `dbpulse`) and optional `--client-id` to group installations
+in queries.
 
 #### Authentication
 
-For HTTPS, `--remote-write-ca-file` adds PEM roots to the platform trust store.
-For Basic authentication, set `--remote-write-username` and either
-`--remote-write-password-file` or `DBPULSE_REMOTE_WRITE_PASSWORD`. For Bearer
-authentication, use `--remote-write-bearer-token-file` or
+For HTTPS, `--ca-file` adds PEM roots to the platform trust store.
+For Basic authentication, set `--username` and either
+`--password-file` or `DBPULSE_REMOTE_WRITE_PASSWORD`. For Bearer
+authentication, use `--bearer-token-file` or
 `DBPULSE_REMOTE_WRITE_BEARER_TOKEN`.
 
-For OAuth 2.0 client credentials, set `--remote-write-oauth-token-url`,
-`--remote-write-oauth-client-id`, and `--remote-write-oauth-client-secret-file`
+For OAuth 2.0 client credentials, set `--oauth-token-url`,
+`--oauth-client-id`, and `--oauth-client-secret-file`
 (or `DBPULSE_REMOTE_WRITE_OAUTH_CLIENT_SECRET`). Use
-`--remote-write-oauth-scope` for a space-separated list of scopes and
-`--remote-write-oauth-ca-file` to override the additional roots for the token
+`--oauth-scope` for a space-separated list of scopes and
+`--oauth-ca-file` to override the additional roots for the token
 endpoint. For example, a Permesi machine can request `metrics:write` and
 authenticate to its configured HTTPS token endpoint via `client_secret_basic`.
 dbpulse obtains and renews Bearer tokens, rereads the secret file at renewal and
 keeps queued samples on disk during token service outages. Use atomic file
 replacement for rotating credentials. OAuth token requests use HTTPS, and
 authenticated writes use HTTPS outside loopback. Each option has a corresponding
-`DBPULSE_REMOTE_WRITE_*` environment variable.
+`DBPULSE_REMOTE_WRITE_*` environment variable. To configure remote write through
+the environment alone, set `DBPULSE_REMOTE_WRITE_URL`,
+`DBPULSE_REMOTE_WRITE_INSTANCE`, and `DBPULSE_REMOTE_WRITE_QUEUE_DIR` before
+starting either `dbpulse` or `dbpulse remote`.
 
 #### Queue limits and monitoring
 
 | Option | Default |
 |---|---:|
-| `--remote-write-queue-max-bytes` | 268435456 (256 MiB) |
-| `--remote-write-sample-interval` | Probe interval in seconds |
-| `--remote-write-batch-samples` | 1000 |
-| `--remote-write-requests-per-second` | 4 |
-| `--remote-write-timeout` | 10 seconds |
-| `--remote-write-drain-timeout` | 2 seconds |
+| `--queue-max-bytes` | 268435456 (256 MiB) |
+| `--sample-interval` | Probe interval in seconds |
+| `--batch-samples` | 1000 |
+| `--requests-per-second` | 4 |
+| `--timeout` | 10 seconds |
+| `--drain-timeout` | 2 seconds |
 
 Give each installation its own writable directory on a persistent local volume.
 For the packaged container, give UID/GID 65534 access to that volume. With the

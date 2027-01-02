@@ -1,7 +1,7 @@
 //! Orchestrate argument parsing and hand the shutdown signal to the monitor.
 
-use super::{commands, dispatch};
-use crate::{pulse::MonitorControl, remote_write::RemoteWriteConfig};
+use super::{commands, dispatch, remote};
+use crate::pulse::MonitorControl;
 use anyhow::Result;
 
 /// Run the CLI until the monitoring service terminates.
@@ -24,10 +24,11 @@ pub async fn start_with_shutdown(
     let matches = commands::new().get_matches();
     let action = dispatch::dispatch(&matches)?;
     let super::actions::Action::Monitor { interval, .. } = &action;
-    let remote_write = RemoteWriteConfig::parse(&matches, *interval)?;
+    let remote_matches = matches.subcommand_matches("remote");
+    let remote_write = remote::config(remote_matches, *interval)?;
     action
         .execute_with_options(MonitorControl {
-            options: dispatch::monitor_options(&matches),
+            options: dispatch::monitor_options(remote_matches.unwrap_or(&matches)),
             remote_write,
             shutdown: Box::pin(shutdown),
         })

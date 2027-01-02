@@ -1,15 +1,22 @@
 //! Define CLI arguments, defaults, and environment variable names.
 
+use super::remote;
 use clap::{
     Arg, ColorChoice, Command,
     builder::styling::{AnsiColor, Effects, Styles},
 };
 
+const EXAMPLES: &str = r"Examples:
+  dbpulse --dsn 'postgres://monitor:password@tcp(db.example.com:5432)/dbpulse?sslmode=verify-full'
+  dbpulse --dsn 'valkey://tcp(cache.example.com:6379)/0?sslmode=verify-full'
+
+For direct metrics delivery, see dbpulse remote --help.";
+
 fn dsn_arg() -> Arg {
     Arg::new("dsn")
         .env("DBPULSE_DSN")
         .hide_env_values(true)
-        .help("<mysql|postgres|valkey>://<username>:<password>@tcp(<host>:<port>)/<database>?sslmode=<mode>")
+        .help("Database connection string with optional TLS settings")
         .long("dsn")
         .long_help(
             "Database connection string with optional TLS parameters:\n\n\
@@ -18,11 +25,7 @@ fn dsn_arg() -> Arg {
             - sslmode: disable|require|verify-ca|verify-full (default: disable)\n\
             - sslrootcert or sslca: Path to CA certificate file\n\
             - sslcert: Path to client certificate file\n\
-            - sslkey: Path to client private key file\n\n\
-            Examples:\n\
-            postgres://user:pass@tcp(localhost:5432)/db?sslmode=require\n\
-            mysql://root:secret@tcp(db.example.com:3306)/prod?sslmode=verify-full&sslca=/etc/ssl/ca.crt\n\
-            valkey://monitor:secret@tcp(cache.example.com:6379)/0?sslmode=verify-full"
+            - sslkey: Path to client private key file"
         )
         .short('d')
         .required(true)
@@ -95,10 +98,22 @@ pub fn new() -> Command {
 
     let command = Command::new(env!("CARGO_PKG_NAME"))
         .about(env!("CARGO_PKG_DESCRIPTION"))
+        .after_long_help(EXAMPLES)
         .version(env!("CARGO_PKG_VERSION"))
         .long_version(env!("DBPULSE_LONG_VERSION"))
         .color(ColorChoice::Auto)
         .styles(styles)
+        .propagate_version(true)
+        .args_conflicts_with_subcommands(true)
+        .subcommand_negates_reqs(true)
+        .subcommand(monitor_args(
+            remote::command().next_help_heading("Probe options"),
+        ));
+    monitor_args(command)
+}
+
+fn monitor_args(command: Command) -> Command {
+    command
         .arg(dsn_arg())
         .arg(interval_arg())
         .arg(listen_arg())
@@ -128,8 +143,7 @@ pub fn new() -> Command {
                 .default_value("300")
                 .value_parser(clap::value_parser!(u32))
                 .help("Minimum time between size queries, 0 to sample every check"),
-        );
-    crate::remote_write::args(command)
+        )
 }
 
 #[cfg(test)]

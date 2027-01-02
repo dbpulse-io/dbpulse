@@ -2,8 +2,8 @@
 
 ### Added
 
-* Send dbpulse metrics using Prometheus Remote Write with a durable,
-  bounded disk queue and optional OAuth client credentials.
+* Use `dbpulse remote` to send metrics using Prometheus Remote Write with a
+  durable, bounded disk queue and optional OAuth client credentials.
 
 ### Fixed
 
