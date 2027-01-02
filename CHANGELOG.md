@@ -5,6 +5,12 @@
 * Send dbpulse metrics using Prometheus Remote Write with a durable,
   bounded disk queue and optional OAuth client credentials.
 
+### Fixed
+
+* Hold future-dated remote-write batches after a clock correction and expose
+  the time difference on the local metrics endpoint. Probes continue while
+  the queue waits for the clock.
+
 ## [0.13.0] - 2027-01-01
 
 ### Added

@@ -365,6 +365,18 @@ as `400` and `409`, discard the rejected batch, increment
 `dbpulse_remote_write_dropped_samples_total{reason="rejected"}`, and advance
 the queue.
 
+After a backward clock correction, the sender holds queued batches dated in
+the future until the local clock reaches their timestamps. New snapshots resume
+when the clock passes the timestamp of the last durable snapshot, including
+across a restart. Earlier queued batches can still be delivered and database
+probes continue during the pause. Samples the receiver already accepted keep
+their original timestamps. Check
+`dbpulse_remote_write_last_snapshot_ahead_seconds` on the local `/metrics`
+endpoint to see how far the last snapshot is ahead of the clock. For a large
+clock correction that makes waiting impractical, use a new instance label and
+queue directory to start a separate series. Keep the original queue for
+recovery.
+
 Check `dbpulse_remote_write_queue_available`, `dbpulse_remote_write_queue_bytes`,
 `dbpulse_remote_write_pending_samples`,
 `dbpulse_remote_write_oldest_pending_age_seconds`, and

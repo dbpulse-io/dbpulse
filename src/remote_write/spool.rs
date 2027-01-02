@@ -133,6 +133,7 @@ impl Queue {
             live: Vec::new(),
         };
         queue.recover()?;
+        super::metrics::snapshot_ahead(queue.timestamp.saturating_sub(super::now_millis()));
         Ok(queue)
     }
 
@@ -213,8 +214,8 @@ impl Queue {
         }
     }
 
-    pub fn capture(&mut self, labels: &Labels, max_samples: usize) -> Result<()> {
-        let timestamp = super::now_millis();
+    pub fn capture(&mut self, timestamp: i64, labels: &Labels, max_samples: usize) -> Result<()> {
+        super::metrics::snapshot_ahead(self.timestamp.saturating_sub(timestamp));
         if timestamp <= self.timestamp {
             super::metrics::drop_event("clock", 0);
             return Ok(());
@@ -301,7 +302,7 @@ impl Queue {
         self.root.join(format!("{sequence:020}.batch"))
     }
 
-    pub fn next(&mut self) -> Result<Option<Pending>> {
+    pub fn next(&mut self, now: i64) -> Result<Option<Pending>> {
         while self.cursor.sequence <= self.latest && self.pending != 0 {
             let path = self.path(self.cursor.sequence);
             let Some(mut file) = open_optional(&path)? else {
@@ -309,6 +310,11 @@ impl Queue {
                 continue;
             };
             let segment: Segment = read_header(&mut file)?;
+            // Keep future batches on disk in order after a backward clock step.
+            // The next sampling tick wakes the sender even if capture is paused.
+            if segment.timestamp > now {
+                return Ok(None);
+            }
             let Some(frame) = segment.batches.get(self.cursor.batch) else {
                 self.cursor = next_segment(self.cursor.sequence);
                 continue;

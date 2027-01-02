@@ -105,6 +105,11 @@ static METRICS: LazyLock<Metrics> = LazyLock::new(|| {
             "Unix time of the persisted remote write retry deadline",
             registry
         )),
+        snapshot_ahead: required(register_int_gauge_with_registry!(
+            name("last_snapshot_ahead_seconds"),
+            "Seconds the last durable snapshot is ahead of the local clock",
+            registry
+        )),
         available: required(register_int_gauge_with_registry!(
             name("queue_available"),
             "Whether the remote write spool is available",
@@ -125,6 +130,7 @@ struct Metrics {
     last_success: IntGauge,
     available: IntGauge,
     cooldown: IntGauge,
+    snapshot_ahead: IntGauge,
 }
 
 fn required<T>(result: prometheus::Result<T>) -> T {
@@ -180,4 +186,11 @@ pub(super) fn success() {
 
 pub(super) fn cooldown(deadline_ms: i64) {
     METRICS.cooldown.set(deadline_ms / 1000);
+}
+
+pub(super) fn snapshot_ahead(ahead_ms: i64) {
+    let ahead_ms = ahead_ms.max(0);
+    METRICS
+        .snapshot_ahead
+        .set(ahead_ms / 1000 + i64::from(ahead_ms % 1000 != 0));
 }

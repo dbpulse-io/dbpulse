@@ -155,10 +155,10 @@ fn spool_worker(config: &config::Config, mut commands: mpsc::Receiver<Command>) 
                     metrics::drop_event("disk_unavailable", 0);
                 }
                 operate(&mut queue, reply, |queue| {
-                    queue.capture(&config.labels, config.samples)
+                    queue.capture(now_millis(), &config.labels, config.samples)
                 })
             }
-            Command::Next(reply) => operate(&mut queue, reply, spool::Queue::next),
+            Command::Next(reply) => operate(&mut queue, reply, |queue| queue.next(now_millis())),
             Command::ReadRetry(reply) => operate(&mut queue, reply, |queue| queue.retry_state()),
             Command::SaveRetry(state, reply) => {
                 operate(&mut queue, reply, |queue| queue.save_retry_state(state))
