@@ -1,3 +1,11 @@
+## Unreleased
+
+### Changed
+
+* Include TLS, Valkey, database failover, and remote-write receiver tests in
+  the local and CI coverage reports. Expand CLI tests for remote-write
+  destinations, credentials, and header validation.
+
 ## [0.14.0] - 2027-01-02
 
 ### Added
