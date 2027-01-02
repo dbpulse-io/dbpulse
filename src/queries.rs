@@ -15,6 +15,13 @@ use tokio::time::{Instant, timeout_at};
 
 const LIBRARY_CHECK_TIMEOUT: Duration = Duration::from_secs(30);
 
+// Bound the shared SQL probe's hourly DDL exercise to small tables.
+const HOURLY_DROP_ROW_LIMIT: i64 = 100_000;
+
+fn hourly_drop_candidate(now: OffsetDateTime, id: u32) -> bool {
+    now.minute() == 0 && id < 5
+}
+
 /// Bound direct calls while letting the monitor's interval control its own deadline.
 async fn with_check_deadline<T>(check: impl Future<Output = Result<T>>) -> Result<T> {
     if CHECK_DEADLINE.try_with(|_| ()).is_ok() {
