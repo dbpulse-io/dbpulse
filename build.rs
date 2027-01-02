@@ -1,3 +1,5 @@
+//! Collect build provenance and locked dependency versions for the binary and its metrics.
+
 use std::{
     env, fs,
     path::{Path, PathBuf},

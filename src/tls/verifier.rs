@@ -1,3 +1,5 @@
+//! Capture peer certificate metadata while delegating verification to rustls.
+
 use super::{TlsMetadata, probe::CRYPTO_PROVIDER};
 use anyhow::{Result, anyhow};
 use rustls::{

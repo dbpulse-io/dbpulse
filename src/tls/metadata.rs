@@ -1,3 +1,5 @@
+//! Describe the negotiated TLS connection and peer certificate.
+
 /// TLS connection metadata extracted after handshake
 #[derive(Debug, Clone, Default)]
 pub struct TlsMetadata {

@@ -1,3 +1,5 @@
+//! Forward validated monitor settings to the library entry point.
+
 use super::Action;
 
 /// Execute the action's business logic by delegating to the appropriate module

@@ -1,3 +1,5 @@
+//! Start the CLI and forward process signals to the monitor.
+
 use anyhow::Result;
 
 #[tokio::main]

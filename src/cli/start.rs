@@ -1,3 +1,5 @@
+//! Orchestrate argument parsing and hand the shutdown signal to the monitor.
+
 use super::{commands, dispatch};
 use crate::{pulse::MonitorControl, remote_write::RemoteWriteConfig};
 use anyhow::Result;

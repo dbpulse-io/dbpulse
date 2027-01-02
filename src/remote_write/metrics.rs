@@ -1,3 +1,5 @@
+//! Report exporter health, disk queue state, and remote delivery outcomes.
+
 use prometheus::{
     Gauge, Histogram, IntCounter, IntCounterVec, IntGauge, histogram_opts, opts,
     register_histogram_with_registry, register_int_counter_vec_with_registry,

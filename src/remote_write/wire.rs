@@ -1,3 +1,5 @@
+//! Build bounded Prometheus Remote Write snapshots from the in-process registry.
+
 use super::config::MAX_REQUEST_BYTES;
 use anyhow::{Result, ensure};
 use prometheus::proto::{Metric, MetricType};

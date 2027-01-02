@@ -1,3 +1,5 @@
+//! Cache certificate metadata per endpoint with a time-to-live.
+
 use super::{
     TlsConfig, TlsMetadata,
     probe::{TlsProbeProtocol, probe_certificate_expiry},

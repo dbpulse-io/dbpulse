@@ -14,17 +14,17 @@ The GitHub repository is `dbpulse-io/dbpulse`.
   subjects without Conventional Commit prefixes. Sign commits destined for
   release branches. Omit AI co-author trailers, attribution notes, and PR credits.
 - When the user requests delegation in Herdr, open the agent in its own tab in
-  `dbpulse-agents` and keep the caller's pane intact. For a read-only Claude
-  review, allow `Read,Grep,Glob` and use `--permission-mode dontAsk`.
+  `dbpulse-agents` and keep the caller's pane intact. Limit read-only reviewers
+  to the tools they need to inspect the checkout.
 
 ## Code map and conventions
 
 | Work | Entry points |
 | --- | --- |
-| Binary entry and CLI contract | [Binary](src/bin/dbpulse.rs), [CLI](src/cli/), [usage](README.md) |
+| Binary entry and CLI contract | [Binary](src/bin/dbpulse.rs), [CLI](src/cli.rs), [usage](README.md) |
 | Monitor lifecycle, shutdown, and `/metrics` | [Monitor](src/pulse.rs), [binary signal handling](src/bin/dbpulse.rs) |
 | Probe scheduling, result metrics, and JSON records | [Probe loop](src/pulse/probe.rs), [probe metrics](src/pulse/probe/metrics.rs), [pulse record](src/pulse/record.rs) |
-| Database checks and connection policy | [Drivers](src/queries/), [TLS policy and certificate cache](src/tls/) |
+| Database checks and connection policy | [Drivers](src/queries.rs), [TLS policy and certificate cache](src/tls.rs) |
 | Metrics, dashboards, and alert rules | [Metric registry](src/metrics.rs), [Grafana](grafana/), [dashboard guide](grafana/README.md) |
 | Remote write | [Configuration](src/remote_write/config.rs), [sender](src/remote_write/sender.rs), [credentials](src/remote_write/sender/auth.rs), [retry state](src/remote_write/retry.rs), [spool](src/remote_write/spool.rs), [file I/O](src/remote_write/spool/storage.rs) |
 | Integration fixtures and packaging | [Just recipes](.justfile), [TLS fixtures](TLS_TESTING.md), [CI](.github/workflows/build.yml), [Dockerfile](Dockerfile) |
@@ -49,6 +49,24 @@ The GitHub repository is `dbpulse-io/dbpulse`.
 - Keep the advisory exceptions in [.cargo/audit.toml](.cargo/audit.toml) and
   [deny.toml](deny.toml) aligned. The reusable test workflow is called by
   [Test & Build](.github/workflows/build.yml).
+
+Give each Rust module a focused responsibility and a short `//!` description
+of its purpose and relevant invariants. Prefer `foo.rs` with children under
+`foo/`. Use `mod.rs` where a directory entry is intentional, as in
+`tests/common/mod.rs`. Keep visibility as narrow as callers allow.
+
+| Default size guardrail | Lines |
+| --- | ---: |
+| Production code per file | 500 |
+| Dedicated test file | 800 |
+| Inline tests per file | 200 |
+| Function | 100 |
+
+Split along responsibility boundaries. Move larger inline test suites to a
+dedicated file. Document justified exceptions and avoid growing them. The
+remote-write sender keeps its retry and cancellation decisions in one loop.
+The Valkey authentication fixture keeps one container's full lifecycle in a
+single test.
 
 ## Remote write invariants
 
@@ -106,13 +124,6 @@ Use [.justfiles/release.just](.justfiles/release.just),
 [Test & Build](.github/workflows/build.yml), and
 [Release](.github/workflows/release.yml) as the executable release reference.
 See [RELEASING.md](RELEASING.md) for operator commands and recovery.
-
-**First release.** After approval, qualify the setup
-commit with **CI OK** on `sandbox` and `develop`, then fast-forward the
-default branch `main` to that same commit. GitHub uses the workflow on the
-default branch to enable manual dispatch. Before the first stable tag, the
-latency report builds its baseline from the published `0.12.0` crate. Use
-`0.12.1` for the first patch release from this repository.
 
 1. Sync `sandbox` with the release branches. Prepare fixes at the currently
    published version and put pending notes under `## Unreleased` in

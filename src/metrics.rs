@@ -1,3 +1,5 @@
+//! Collect and expose probe metrics in a process-wide Prometheus registry.
+
 use prometheus::{
     Encoder, Histogram, HistogramOpts, HistogramVec, IntCounter, IntCounterVec, IntGauge,
     IntGaugeVec, Registry, opts, register_histogram_vec_with_registry,

@@ -1,3 +1,5 @@
+//! Validate exporter settings, credentials, and the durable queue's destination identity.
+
 use anyhow::{Context, Result, ensure};
 use base64::{Engine, engine::general_purpose::URL_SAFE_NO_PAD};
 use clap::{Arg, ArgMatches, Command, value_parser};

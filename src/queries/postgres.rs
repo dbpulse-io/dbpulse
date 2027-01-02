@@ -1,3 +1,5 @@
+//! Run PostgreSQL checks and report the connected server's state.
+
 use super::{
     HealthCheckResult, ReadBack, classify_cert_probe_error, classify_read_back,
     record_replication_lag, set_or_retire, utc_from_system_time, validate_identifier,

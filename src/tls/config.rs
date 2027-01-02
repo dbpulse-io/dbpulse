@@ -1,3 +1,5 @@
+//! Represent the TLS modes and credential files used by database connections.
+
 use std::{path::PathBuf, str::FromStr};
 
 /// TLS configuration for database connections

@@ -1,3 +1,5 @@
+//! Define CLI arguments, defaults, and environment variable names.
+
 use clap::{
     Arg, ColorChoice, Command,
     builder::styling::{AnsiColor, Effects, Styles},

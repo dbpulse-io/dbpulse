@@ -1,3 +1,5 @@
+//! Database probes, their monitoring loop, and the public metrics registry.
+
 pub mod cli;
 pub mod metrics;
 pub mod pulse;
