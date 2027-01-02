@@ -83,28 +83,11 @@ fn collect_metric(
         capture_time
     };
     let sample = |value| Sample { value, timestamp };
+    let mut scalar = |value| insert(output, &labels, name.into(), None, sample(value));
     match kind {
-        MetricType::COUNTER => insert(
-            output,
-            &labels,
-            name.into(),
-            None,
-            sample(metric.counter.value()),
-        ),
-        MetricType::GAUGE => insert(
-            output,
-            &labels,
-            name.into(),
-            None,
-            sample(metric.gauge.value()),
-        ),
-        MetricType::UNTYPED => insert(
-            output,
-            &labels,
-            name.into(),
-            None,
-            sample(metric.untyped.value()),
-        ),
+        MetricType::COUNTER => scalar(metric.counter.value()),
+        MetricType::GAUGE => scalar(metric.gauge.value()),
+        MetricType::UNTYPED => scalar(metric.untyped.value()),
         MetricType::HISTOGRAM => {
             let histogram = &metric.histogram;
             for bucket in &histogram.bucket {
