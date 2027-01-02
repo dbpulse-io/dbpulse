@@ -1,3 +1,5 @@
+//! Share database fixtures and probe assertions across integration tests.
+
 #![allow(dead_code, clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use dbpulse::queries::{HealthCheckResult, mysql, postgres};

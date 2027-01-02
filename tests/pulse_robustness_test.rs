@@ -1,3 +1,5 @@
+//! Verify monitor recovery, deadlines, and shutdown.
+
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 /// Comprehensive Robustness Tests for dbpulse Monitoring Loop

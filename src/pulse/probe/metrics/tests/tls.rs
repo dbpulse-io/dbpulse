@@ -1,3 +1,5 @@
+//! Verify TLS error detection and certificate metric handling.
+
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::{super::*, health_result};

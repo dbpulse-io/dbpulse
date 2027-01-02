@@ -31,6 +31,9 @@ jobs:
       - name: Format
         run: cargo fmt --all -- --check
 
+      - name: Check Rust module layout
+        run: python3 .github/scripts/check-rust-layout.py
+
   lint:
     name: Clippy
     runs-on: ubuntu-latest

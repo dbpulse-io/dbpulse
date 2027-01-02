@@ -1,3 +1,5 @@
+//! Verify the metric and error mapping for completed probes.
+
 mod labels;
 mod tls;
 

@@ -1,3 +1,5 @@
+//! Verify the pulse record's JSON contract.
+
 #![allow(clippy::unwrap_used)]
 
 use super::Pulse;

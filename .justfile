@@ -41,6 +41,7 @@ fmt:
 # Check formatting without modifying files
 fmt-check:
   cargo fmt --all -- --check
+  python3 .github/scripts/check-rust-layout.py
 
 # Run benchmarks
 bench:

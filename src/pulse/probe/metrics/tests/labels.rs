@@ -1,3 +1,5 @@
+//! Verify probe result labels, optional series, and read-only output.
+
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 use super::{super::*, health_result};

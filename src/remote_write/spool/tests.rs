@@ -1,3 +1,5 @@
+//! Verify durable queue ordering, quotas, and crash recovery.
+
 #![allow(clippy::unwrap_used)]
 
 use super::*;

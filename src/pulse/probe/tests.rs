@@ -1,3 +1,5 @@
+//! Verify probe cadence, deadline bounds, and error reporting.
+
 use super::*;
 
 #[test]

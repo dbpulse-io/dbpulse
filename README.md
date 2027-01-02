@@ -568,11 +568,11 @@ was spent establishing the session, before dbpulse sent `SELECT 1`.
 
 The diagram abbreviates the SQL for the default table, `dbpulse_rw`. Each
 operation can cover several statements. The column headings link to the
-complete queries.
+table and server queries.
 
-| Operation | [PostgreSQL](src/queries/postgres.rs) | [MariaDB and MySQL](src/queries/mysql.rs) |
+| Operation | [PostgreSQL](src/queries/postgres/) | [MariaDB and MySQL](src/queries/mysql/) |
 |---|---|---|
-| `session_setup` | Set `statement_timeout` and `lock_timeout` | Try `max_execution_time`, then `max_statement_time` if needed. Set `innodb_lock_wait_timeout` |
+| `session_setup` | [Set `statement_timeout` and `lock_timeout`](src/queries/postgres.rs) | [Try `max_execution_time`, then `max_statement_time` if needed. Set `innodb_lock_wait_timeout`](src/queries/mysql.rs) |
 | `server_info` | Read `current_setting('transaction_read_only')` and check for the cleanup index with `to_regclass` | Read `VERSION()` and `CAST(@@read_only AS CHAR)` |
 | `replication` | Check `pg_is_in_recovery()`, WAL receive and replay positions, and replay time | Run `SHOW REPLICA STATUS`, falling back to `SHOW SLAVE STATUS` on a syntax error |
 | `blocked_sessions` | Count active lock waits in `pg_stat_activity` | Count lock waits in `information_schema.processlist` |

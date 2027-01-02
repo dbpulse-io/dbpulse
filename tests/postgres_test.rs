@@ -1,3 +1,5 @@
+//! Exercise read and write checks against PostgreSQL.
+
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;

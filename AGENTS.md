@@ -63,8 +63,9 @@ of its purpose and relevant invariants. Prefer `foo.rs` with children under
 | Function | 100 |
 
 Split along responsibility boundaries. Move larger inline test suites to a
-dedicated file. Document justified exceptions and avoid growing them. The
-remote-write sender keeps its retry and cancellation decisions in one loop.
+dedicated file. `just fmt-check` verifies module filenames, descriptions, and
+dedicated test file lengths. Document justified exceptions and avoid growing
+them. The remote-write sender keeps its retry and cancellation decisions in one loop.
 The Valkey authentication fixture keeps one container's full lifecycle in a
 single test.
 

@@ -1,3 +1,5 @@
+//! Verify reported modes, lag, and lock behavior across database fixtures.
+
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 mod common;

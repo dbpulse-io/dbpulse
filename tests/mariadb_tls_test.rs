@@ -1,3 +1,5 @@
+//! Exercise MariaDB transport policy with local TLS certificates.
+
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
 /// MariaDB/MySQL TLS Integration Tests

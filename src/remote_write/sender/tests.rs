@@ -1,3 +1,5 @@
+//! Verify receiver authorization recovery across retries.
+
 #![allow(clippy::unwrap_used)]
 
 use super::*;
