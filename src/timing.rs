@@ -6,6 +6,11 @@ use std::{
     time::Instant,
 };
 
+tokio::task_local! {
+    /// Deadline shared by all operations within one database check.
+    pub static CHECK_DEADLINE: tokio::time::Instant;
+}
+
 pub(crate) fn operations(database: &str) -> impl Iterator<Item = &'static str> {
     const SQL: &[&str] = &[
         "connect",
@@ -117,7 +122,7 @@ impl Drop for Attempt {
         // classify that as a timeout inside the monitor's expired deadline.
         let status = match self.status {
             Some(status) => status,
-            None if crate::tls::probe::CHECK_DEADLINE
+            None if CHECK_DEADLINE
                 .try_with(|deadline| tokio::time::Instant::now() >= *deadline)
                 .unwrap_or(false) =>
             {

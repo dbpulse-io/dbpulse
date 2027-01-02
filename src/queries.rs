@@ -4,10 +4,7 @@ pub mod mysql;
 pub mod postgres;
 pub(crate) mod valkey;
 
-use crate::{
-    metrics::REPLICATION_LAG,
-    tls::{TlsMetadata, probe::CHECK_DEADLINE},
-};
+use crate::{metrics::REPLICATION_LAG, timing::CHECK_DEADLINE, tls::TlsMetadata};
 use anyhow::{Result, anyhow};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
 use time::OffsetDateTime;

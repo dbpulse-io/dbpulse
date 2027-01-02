@@ -3,13 +3,10 @@
 use super::HealthCheckResult;
 use crate::{
     metrics::CONNECTION_DURATION,
-    timing::measure,
+    timing::{CHECK_DEADLINE, measure},
     tls::{
         TlsConfig, TlsMetadata,
-        probe::{
-            CHECK_DEADLINE, build_tls_connector, extract_expiry_from_tls_stream,
-            server_name_from_host,
-        },
+        probe::{build_tls_connector, extract_expiry_from_tls_stream, server_name_from_host},
     },
 };
 use anyhow::{Context, Result, ensure};

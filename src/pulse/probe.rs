@@ -10,7 +10,7 @@ use super::{
 use crate::{
     metrics::{LAST_RUNTIME_MS, PANICS_RECOVERED, PULSE, RUNTIME},
     queries::{HealthCheckResult, mysql, postgres, valkey},
-    timing::{CHECK, Check},
+    timing::{CHECK, CHECK_DEADLINE, Check},
     tls::{TlsConfig, cache::CertCache},
 };
 use ::time::{Duration, OffsetDateTime};
@@ -130,7 +130,7 @@ async fn run_iteration(
     };
     let outcome = CHECK
         .scope(check, async {
-            let result = crate::tls::probe::CHECK_DEADLINE
+            let result = CHECK_DEADLINE
                 .scope(
                     check_deadline,
                     time::timeout_at(

@@ -1,4 +1,4 @@
-//! TLS probe framing, certificate loading, and timeout budgets.
+//! Certificate loading, verification, and TLS probe timeout budgets.
 
 #![allow(clippy::unwrap_used, clippy::expect_used, clippy::panic)]
 
@@ -58,39 +58,6 @@ fn test_server_name_invalid() {
     // Invalid characters should fail
     let result = server_name_from_host("invalid host name with spaces");
     assert!(result.is_err());
-}
-
-#[test]
-fn test_parse_mysql_handshake_empty() {
-    let result = parse_mysql_handshake(&[]);
-    assert!(result.is_err());
-    assert!(result.unwrap_err().to_string().contains("empty"));
-}
-
-#[test]
-fn test_parse_mysql_handshake_too_short() {
-    // Protocol version only
-    let payload = vec![10u8];
-    let result = parse_mysql_handshake(&payload);
-    assert!(result.is_err());
-}
-
-#[test]
-fn test_parse_mysql_handshake_valid() {
-    // Minimal valid MySQL handshake
-    let mut payload = vec![10u8]; // protocol version
-    payload.extend_from_slice(b"5.7.0\0"); // version string with null terminator
-    payload.extend_from_slice(&[0u8; 4]); // connection id
-    payload.extend_from_slice(&[0u8; 8]); // auth plugin data part 1
-    payload.push(0); // filler
-
-    // Add capabilities (2 bytes for lower part)
-    payload.extend_from_slice(&0x0800u16.to_le_bytes()); // CLIENT_SSL capability
-
-    let result = parse_mysql_handshake(&payload);
-    assert!(result.is_ok());
-    let (capabilities, _charset) = result.unwrap();
-    assert!(capabilities & MYSQL_CLIENT_SSL != 0);
 }
 
 #[test]

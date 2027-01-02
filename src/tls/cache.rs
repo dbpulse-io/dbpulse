@@ -8,7 +8,6 @@ use anyhow::Result;
 use dsn::DSN;
 use std::{
     collections::HashMap,
-    sync::Arc,
     time::{Duration, Instant},
 };
 use tokio::sync::RwLock;
@@ -19,7 +18,7 @@ use tokio::sync::RwLock;
 /// entry in practice. Expiry is enforced on read: a stale entry is reported as
 /// a miss and overwritten by the next probe.
 pub struct CertCache {
-    data: Arc<RwLock<HashMap<String, (TlsMetadata, Instant)>>>,
+    data: RwLock<HashMap<String, (TlsMetadata, Instant)>>,
     ttl: Duration,
 }
 
@@ -28,7 +27,7 @@ impl CertCache {
     #[must_use]
     pub fn new(ttl: Duration) -> Self {
         Self {
-            data: Arc::new(RwLock::new(HashMap::new())),
+            data: RwLock::new(HashMap::new()),
             ttl,
         }
     }
