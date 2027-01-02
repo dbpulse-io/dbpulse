@@ -273,10 +273,12 @@ dbpulse --dsn "postgres://user:pass@tcp(db.example.com:5432)/dbpulse?sslmode=ver
 
 ### Prometheus remote write
 
-Set a full Remote Write 1.0 receiver URL, a persistent queue directory and an
-instance name unique within the destination. dbpulse samples its registry
-directly, using the probe interval by default (30 seconds). It continues to
-serve `/metrics`. For outbound-only monitoring, bind the local endpoint with
+Remote write is off by default. To enable it, set a full Remote Write 1.0
+receiver URL, a persistent queue directory and an instance name unique within
+the destination. dbpulse samples its registry directly at the probe interval
+(30 seconds by default) and delivers to the receiver itself. You can use this
+mode without a separate scraper for dbpulse. The local `/metrics` endpoint is
+available in either mode. For outbound-only monitoring, bind it with
 `--listen 127.0.0.1`.
 
 ```sh
@@ -345,6 +347,24 @@ discarded. Keep the original queue to recover pending data after an endpoint,
 routing header, or series identity change, and use a separate directory for
 the new settings. Rotate credentials within the same destination tenant.
 
+Temporary transport errors, HTTP `429`, and `5xx` keep pending batches on
+disk. The sender backs off and honors `Retry-After`. It saves the retry
+deadline in the queue directory so a restart cannot reset it. Before the
+first outbound attempt and before each retry, it saves a restart guard of at
+least 10 seconds. Attempts after an authorization denial keep a longer guard.
+The configured request-per-second limit applies during backlog replay.
+
+Repeated OAuth authentication failures and token endpoint denials back off
+from five minutes to one hour. The first OAuth `401` allows a prompt token
+renewal even after a temporary receiver error. A running sender with a rejected
+static credential (`401` or `403`) checks for a changed credential locally. A
+restart observes the saved cooldown. Redirects and HTTP `404`, `405`, `413`,
+and `415` pause delivery
+until restart and also save a cooldown. Other terminal `4xx` responses, such
+as `400` and `409`, discard the rejected batch, increment
+`dbpulse_remote_write_dropped_samples_total{reason="rejected"}`, and advance
+the queue.
+
 Check `dbpulse_remote_write_queue_available`, `dbpulse_remote_write_queue_bytes`,
 `dbpulse_remote_write_pending_samples`,
 `dbpulse_remote_write_oldest_pending_age_seconds`, and
@@ -352,17 +372,19 @@ Check `dbpulse_remote_write_queue_available`, `dbpulse_remote_write_queue_bytes`
 `dbpulse_remote_write_dropped_samples_total` counts known discarded samples
 and `dbpulse_remote_write_discard_events_total` includes events whose sample
 counts are unavailable. Segment commit and request latency histograms,
-failure reasons, and retries are available on `/metrics`. The probes continue
-while writing or delivering is blocked. Shutdown gives the sender a bounded
-opportunity to drain the existing queue.
+failure reasons, and retries are available on `/metrics`.
+`dbpulse_remote_write_retry_not_before_timestamp_seconds` exposes the saved
+cooldown deadline. The probes continue while writing or delivering is blocked.
+Shutdown gives the sender a bounded opportunity to drain the existing queue.
 
 Run `just test-remote-write` to query samples written to disposable Prometheus,
 VictoriaMetrics Cluster, and Cortex receivers. On x86-64 Linux, run
-`just test-remote-write-faults` to check credential rejection and rotation,
-HTTP throttling, a receiver outage past queue capacity, corruption recovery,
-and real disk and permission failures on a disposable filesystem. On Linux,
-`just bench-remote-write` compares resource use at the default cadence with
-pull-only dbpulse and dbpulse plus vmagent, then times backlog replay.
+`just test-remote-write-faults` to check restart-safe backoff, credential
+rejection and rotation, HTTP throttling, a receiver outage past queue capacity,
+corruption recovery, and real disk and permission failures on a disposable
+filesystem. On Linux, `just bench-remote-write` compares resource use at the
+default cadence with pull-only dbpulse and dbpulse plus vmagent, then times
+backlog replay.
 
 ### Environment variables
 

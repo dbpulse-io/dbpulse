@@ -100,6 +100,11 @@ static METRICS: LazyLock<Metrics> = LazyLock::new(|| {
             "Unix time of the last receiver acknowledgement",
             registry
         )),
+        cooldown: required(register_int_gauge_with_registry!(
+            name("retry_not_before_timestamp_seconds"),
+            "Unix time of the persisted remote write retry deadline",
+            registry
+        )),
         available: required(register_int_gauge_with_registry!(
             name("queue_available"),
             "Whether the remote write spool is available",
@@ -119,6 +124,7 @@ struct Metrics {
     events: IntCounterVec,
     last_success: IntGauge,
     available: IntGauge,
+    cooldown: IntGauge,
 }
 
 fn required<T>(result: prometheus::Result<T>) -> T {
@@ -170,4 +176,8 @@ pub(super) fn drop_event(reason: &'static str, samples: u64) {
 
 pub(super) fn success() {
     METRICS.last_success.set(super::now_millis() / 1_000);
+}
+
+pub(super) fn cooldown(deadline_ms: i64) {
+    METRICS.cooldown.set(deadline_ms / 1000);
 }

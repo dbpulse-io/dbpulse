@@ -1,25 +1,43 @@
+//! Durable FIFO queue with exclusive ownership and bounded disk usage.
+mod storage;
+#[cfg(test)]
+mod tests;
+
+use storage::{
+    create_queue_directory, header, open_optional, read_header, remove_if_present, write_atomic,
+};
+
 use super::{
     config::MAX_REQUEST_BYTES,
     wire::{self, Labels},
 };
 use anyhow::{Context, Result, ensure};
-use serde::{Deserialize, Serialize, de::DeserializeOwned};
+use serde::{Deserialize, Serialize};
 use std::{
     fs::{self, File, OpenOptions},
-    io::{self, Read, Seek, SeekFrom, Write},
+    io::{self, Read, Seek, SeekFrom},
     path::{Path, PathBuf},
     time::Instant,
 };
 
-const MAX_HEADER: usize = 2 * 1024 * 1024;
 const MAX_SEGMENT: u64 = 8 * 1024 * 1024;
 const CONTROL_RESERVE: u64 = 4096;
-const MAGIC: &[u8] = b"DBPULSE-RW1\n";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, Default)]
 pub(super) struct Position {
     sequence: u64,
     batch: usize,
+}
+
+#[derive(Clone, Copy, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(super) struct RetryState {
+    #[serde(alias = "failures")]
+    pub transport_failures: u32,
+    pub auth_failures: u32,
+    pub auth_backoff: bool,
+    pub not_before_ms: i64,
+    pub cooldown_ms: Option<i64>,
 }
 
 #[derive(Serialize, Deserialize)]
@@ -116,6 +134,32 @@ impl Queue {
         };
         queue.recover()?;
         Ok(queue)
+    }
+
+    pub fn retry_state(&self) -> Result<RetryState> {
+        let Some(file) = open_optional(&self.root.join("retry"))? else {
+            return Ok(RetryState::default());
+        };
+        if let Ok(state) = read_header(file) {
+            Ok(state)
+        } else {
+            super::metrics::failure("retry_state_corrupt");
+            Ok(RetryState {
+                not_before_ms: super::now_millis().saturating_add(10_000),
+                cooldown_ms: Some(10_000),
+                ..RetryState::default()
+            })
+        }
+    }
+
+    pub fn save_retry_state(&self, state: RetryState) -> Result<()> {
+        write_atomic(
+            &self.root,
+            &self.directory,
+            &self.root.join("retry"),
+            &header(&state)?,
+            &[],
+        )
     }
 
     fn recover(&mut self) -> Result<()> {
@@ -424,211 +468,4 @@ fn sample_count(frames: &[Frame], start: usize) -> u64 {
         .iter()
         .skip(start)
         .fold(0_u64, |count, frame| count.saturating_add(frame.count))
-}
-
-fn header<T: Serialize>(metadata: &T) -> Result<Vec<u8>> {
-    let bytes = serde_json::to_vec(metadata)?;
-    ensure!(
-        bytes.len() <= MAX_HEADER,
-        "remote write metadata exceeds limit"
-    );
-    let mut prefix = MAGIC.to_vec();
-    prefix.extend(u32::try_from(bytes.len())?.to_le_bytes());
-    prefix.extend(crc32fast::hash(&bytes).to_le_bytes());
-    prefix.extend(bytes);
-    Ok(prefix)
-}
-
-fn read_header<T: DeserializeOwned>(mut file: impl Read) -> Result<T> {
-    let mut magic = [0; MAGIC.len()];
-    file.read_exact(&mut magic)?;
-    ensure!(magic == MAGIC, "unrecognized remote write segment");
-    let mut field = [0; 4];
-    file.read_exact(&mut field)?;
-    let size = usize::try_from(u32::from_le_bytes(field))?;
-    ensure!(size <= MAX_HEADER, "invalid remote write segment length");
-    file.read_exact(&mut field)?;
-    let checksum = u32::from_le_bytes(field);
-    let mut bytes = vec![0; size];
-    file.read_exact(&mut bytes)?;
-    ensure!(
-        crc32fast::hash(&bytes) == checksum,
-        "corrupt remote write metadata"
-    );
-    Ok(serde_json::from_slice(&bytes)?)
-}
-
-fn write_atomic(
-    root: &Path,
-    directory: &File,
-    path: &Path,
-    prefix: &[u8],
-    batches: &[wire::Batch],
-) -> Result<()> {
-    let stage = root.join("stage");
-    remove_if_present(&stage)?;
-    let mut options = OpenOptions::new();
-    options.write(true).create_new(true);
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::OpenOptionsExt;
-        options.mode(0o600);
-    }
-    let result = (|| -> Result<()> {
-        let mut file = options.open(&stage)?;
-        file.write_all(prefix)?;
-        for batch in batches {
-            file.write_all(&batch.body)?;
-        }
-        file.sync_all()?;
-        drop(file);
-        fs::rename(&stage, path)?;
-        directory.sync_all()?;
-        Ok(())
-    })();
-    if result.is_err() {
-        let _ = remove_if_present(&stage);
-    }
-    result
-}
-
-fn create_queue_directory(root: &Path) -> Result<()> {
-    if root.is_dir() {
-        return Ok(());
-    }
-    let parent = root
-        .parent()
-        .filter(|path| !path.as_os_str().is_empty())
-        .unwrap_or(Path::new("."));
-    create_queue_directory(parent)?;
-    let mut builder = fs::DirBuilder::new();
-    #[cfg(unix)]
-    {
-        use std::os::unix::fs::DirBuilderExt;
-        builder.mode(0o700);
-    }
-    match builder.create(root) {
-        Ok(()) => File::open(parent)?.sync_all()?,
-        Err(error) if error.kind() == io::ErrorKind::AlreadyExists && root.is_dir() => {}
-        Err(error) => return Err(error.into()),
-    }
-    Ok(())
-}
-
-fn open_optional(path: &Path) -> io::Result<Option<File>> {
-    match File::open(path) {
-        Ok(file) => Ok(Some(file)),
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(None),
-        Err(error) => Err(error),
-    }
-}
-
-fn remove_if_present(path: &Path) -> io::Result<()> {
-    match fs::remove_file(path) {
-        Err(error) if error.kind() == io::ErrorKind::NotFound => Ok(()),
-        result => result,
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    #![allow(clippy::unwrap_used)]
-
-    use super::*;
-
-    struct Directory(PathBuf);
-
-    impl Directory {
-        fn new() -> Self {
-            Self(std::env::temp_dir().join(format!("dbpulse-spool-{}", uuid::Uuid::new_v4())))
-        }
-    }
-
-    impl Drop for Directory {
-        fn drop(&mut self) {
-            let _ = fs::remove_dir_all(&self.0);
-        }
-    }
-
-    fn write(queue: &mut Queue, timestamp: i64, bodies: &[u8], bytes: usize) {
-        let batches: Vec<_> = bodies
-            .iter()
-            .map(|&value| wire::Batch {
-                body: vec![value; bytes],
-                count: 1,
-            })
-            .collect();
-        queue
-            .commit(
-                timestamp,
-                vec![vec![("__name__".into(), "pulse".into())]],
-                &batches,
-                u64::try_from(bodies.len()).unwrap(),
-            )
-            .unwrap();
-    }
-
-    #[test]
-    fn acknowledges_only_the_resolved_frame_across_restart() {
-        let directory = Directory::new();
-        {
-            let mut queue = Queue::open(&directory.0, "instance", 32_768).unwrap();
-            assert!(Queue::open(&directory.0, "instance", 32_768).is_err());
-            write(&mut queue, 1, &[1, 2], 40);
-            let first = queue.next().unwrap().unwrap();
-            assert_eq!(first.body, vec![1; 40]);
-            queue.finish(first.position, None).unwrap();
-            assert_eq!(queue.next().unwrap().unwrap().body, vec![2; 40]);
-        }
-        assert!(Queue::open(&directory.0, "other", 32_768).is_err());
-        let mut queue = Queue::open(&directory.0, "instance", 32_768).unwrap();
-        let second = queue.next().unwrap().unwrap();
-        assert_eq!(second.body, vec![2; 40]);
-        queue.finish(second.position, None).unwrap();
-        assert!(queue.next().unwrap().is_none());
-        drop(queue);
-        let mut queue = Queue::open(&directory.0, "instance", 32_768).unwrap();
-        assert!(queue.next().unwrap().is_none());
-        assert_eq!(queue.timestamp, 1);
-        assert_eq!(queue.live.len(), 1);
-    }
-
-    #[test]
-    fn quota_keeps_latest_and_late_ack_cannot_remove_it() {
-        let directory = Directory::new();
-        let mut queue = Queue::open(&directory.0, "instance", 16_384).unwrap();
-        write(&mut queue, 1, &[1], 5000);
-        let old = queue.next().unwrap().unwrap();
-        write(&mut queue, 2, &[2], 5000);
-        write(&mut queue, 3, &[3], 5000);
-        assert!(queue.bytes + CONTROL_RESERVE <= 16_384);
-        assert_eq!(queue.pending, 2);
-        queue.finish(old.position, None).unwrap();
-        assert_eq!(queue.next().unwrap().unwrap().body, vec![2; 5000]);
-    }
-
-    #[test]
-    fn keeps_readable_frames_after_a_torn_tail_and_cursor() {
-        let directory = Directory::new();
-        let mut queue = Queue::open(&directory.0, "instance", 32_768).unwrap();
-        write(&mut queue, 1, &[1], 40);
-        write(&mut queue, 2, &[2, 3], 40);
-        let path = queue.path(2);
-        drop(queue);
-        let length = fs::metadata(&path).unwrap().len();
-        OpenOptions::new()
-            .write(true)
-            .open(&path)
-            .unwrap()
-            .set_len(length - 10)
-            .unwrap();
-        fs::write(directory.0.join("cursor"), b"partial metadata").unwrap();
-        let mut queue = Queue::open(&directory.0, "instance", 32_768).unwrap();
-        for value in [1, 2] {
-            let pending = queue.next().unwrap().unwrap();
-            assert_eq!(pending.body, vec![value; 40]);
-            queue.finish(pending.position, None).unwrap();
-        }
-        assert!(queue.next().unwrap().is_none());
-    }
 }

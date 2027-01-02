@@ -8,7 +8,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 import json
 import os
 from pathlib import Path
-from queue import Queue
+from queue import Empty, Queue
 import socket
 import subprocess
 import tempfile
@@ -241,6 +241,7 @@ SUCCESSFUL_CHECKS = 'dbpulse_iterations_total{database="valkey",status="success"
 PENDING = "dbpulse_remote_write_pending_samples"
 QUEUE_AVAILABLE = "dbpulse_remote_write_queue_available"
 LAST_SUCCESS = "dbpulse_remote_write_last_success_timestamp_seconds"
+RETRY_NOT_BEFORE = "dbpulse_remote_write_retry_not_before_timestamp_seconds"
 
 
 def metrics_at(listen):
@@ -265,6 +266,83 @@ def write_secret(path, text):
     staged = path.with_suffix(".new")
     staged.write_text(text)
     staged.replace(path)
+
+
+def verify_restart_cooldown(binary, scratch, valkey, write_url, env, stack):
+    arrivals = Queue()
+    first_request = threading.Event()
+    release_response = threading.Event()
+    hold_retry = threading.Event()
+    release_retry = threading.Event()
+    resume = threading.Event()
+
+    def reject(_headers):
+        hold = hold_retry.is_set()
+        arrivals.put((time.monotonic(), time.time()))
+        if not first_request.is_set():
+            first_request.set()
+            release_response.wait(timeout=20)
+            return None, None
+        if hold:
+            release_retry.wait(timeout=20)
+            return None, None
+        return None if resume.is_set() else (429, 12)
+
+    def during_cooldown():
+        try:
+            arrivals.get(timeout=3)
+        except Empty:
+            return
+        raise AssertionError("restart sent a request before the cooldown expired")
+
+    url, _ = unblocked_receiver(stack, write_url, reject)
+    spool = scratch / "restart-cooldown"
+    listen = port()
+    args = [binary, *remote_write_args(valkey, listen, url, spool, "restart-cooldown")]
+
+    # Kill dbpulse while the receiver is still holding the first response.
+    with subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL) as process:
+        try:
+            first, _ = arrivals.get(timeout=20)
+        finally:
+            stop(process, crash=True)
+            release_response.set()
+
+    with subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL) as process:
+        try:
+            during_cooldown()
+            second, throttled_at = arrivals.get(timeout=20)
+            assert second - first >= 9.8, "restart bypassed the pre-send crash guard"
+            wait_until("durable Retry-After deadline", lambda:
+                       metrics_at(listen).get(RETRY_NOT_BEFORE, 0) >= int(throttled_at) + 12)
+        finally:
+            stop(process, crash=True)
+
+    with subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL) as process:
+        try:
+            during_cooldown()
+            third, _ = arrivals.get(timeout=20)
+            assert third - second >= 11.8, "restart bypassed Retry-After"
+            # Let the same process retry after the deadline, then kill it
+            # before it receives the result of that retry.
+            hold_retry.set()
+            retry, _ = arrivals.get(timeout=20)
+            assert retry - third >= 11.8, "running sender bypassed Retry-After"
+        finally:
+            stop(process, crash=True)
+            release_retry.set()
+
+    hold_retry.clear()
+    resume.set()
+    with subprocess.Popen(args, env=env, stdout=subprocess.DEVNULL) as process:
+        try:
+            during_cooldown()
+            resumed, _ = arrivals.get(timeout=20)
+            assert resumed - retry >= 9.8, "restart bypassed the in-flight retry crash guard"
+            wait_until("delivery after restart cooldown", lambda: metrics_at(listen).get(LAST_SUCCESS, 0) > 0)
+        finally:
+            stop(process)
+    print("First-send guard, in-flight retry guard and Retry-After survived SIGKILL and restart", flush=True)
 
 
 def verify_outage(binary, scratch, valkey, write_url, read_url, env, stack, seconds):
@@ -306,7 +384,9 @@ def verify_outage(binary, scratch, valkey, write_url, read_url, env, stack, seco
             wait_until("continued probes after a rejected credential", lambda:
                        metrics_at(listen).get(SUCCESSFUL_CHECKS, 0) >= checks + 3)
             assert requests.empty(), "sender resubmitted rejected credentials"
-            assert metrics_at(listen)[PENDING] > 0
+            status_metrics = metrics_at(listen)
+            assert status_metrics[PENDING] > 0
+            assert status_metrics[RETRY_NOT_BEFORE] > time.time() + 285
             write_secret(token, right_token)
 
             status, first = requests.get(timeout=15)
@@ -411,6 +491,7 @@ def test_faults(binary, seconds):
         write_url = f"http://127.0.0.1:{write}{write_path}"
         read_url = f"http://127.0.0.1:{read}{read_path}"
         env = {name: value for name, value in os.environ.items() if not name.startswith("DBPULSE_")}
+        verify_restart_cooldown(binary, scratch, valkey, write_url, env, stack)
         verify_outage(binary, scratch, valkey, write_url, read_url, env, stack, seconds)
         verify_disk_exhaustion(binary, prefix + "-disk", valkey, write_url, stack)
 

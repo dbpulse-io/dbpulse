@@ -2,6 +2,7 @@
 //! queue directory and publishes each snapshot before it becomes sendable.
 mod config;
 mod metrics;
+mod retry;
 mod sender;
 mod spool;
 mod wire;
@@ -74,6 +75,8 @@ struct Disk(mpsc::Sender<Command>);
 enum Command {
     Capture(oneshot::Sender<Result<(), ()>>),
     Next(oneshot::Sender<Result<Option<spool::Pending>, ()>>),
+    ReadRetry(oneshot::Sender<Result<spool::RetryState, ()>>),
+    SaveRetry(spool::RetryState, oneshot::Sender<Result<(), ()>>),
     Finish(
         spool::Position,
         Option<&'static str>,
@@ -93,6 +96,15 @@ impl Disk {
 
     async fn next(&self) -> Option<Result<Option<spool::Pending>, ()>> {
         self.exchange(Command::Next).await
+    }
+
+    async fn retry_state(&self) -> Option<Result<spool::RetryState, ()>> {
+        self.exchange(Command::ReadRetry).await
+    }
+
+    async fn save_retry_state(&self, state: spool::RetryState) -> Option<Result<(), ()>> {
+        self.exchange(|reply| Command::SaveRetry(state, reply))
+            .await
     }
 
     async fn finish(
@@ -147,6 +159,10 @@ fn spool_worker(config: &config::Config, mut commands: mpsc::Receiver<Command>) 
                 })
             }
             Command::Next(reply) => operate(&mut queue, reply, spool::Queue::next),
+            Command::ReadRetry(reply) => operate(&mut queue, reply, |queue| queue.retry_state()),
+            Command::SaveRetry(state, reply) => {
+                operate(&mut queue, reply, |queue| queue.save_retry_state(state))
+            }
             Command::Finish(position, reason, reply) => {
                 operate(&mut queue, reply, |queue| queue.finish(position, reason))
             }

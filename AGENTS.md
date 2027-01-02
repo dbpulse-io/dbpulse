@@ -2,7 +2,8 @@
 
 dbpulse is a Rust 2024 CLI and library for synthetic read/write monitoring of
 PostgreSQL, MySQL, MariaDB, and Valkey. It runs on Tokio, emits JSON pulse
-records, and serves Prometheus metrics through Axum at `/metrics`.
+records, serves Prometheus metrics at `/metrics`, and can send its own metrics
+directly to a Remote Write 1.0 receiver when enabled.
 The GitHub repository is `dbpulse-io/dbpulse`.
 
 ## Working agreement
@@ -21,14 +22,25 @@ The GitHub repository is `dbpulse-io/dbpulse`.
 | Work | Entry points |
 | --- | --- |
 | Binary entry and CLI contract | [Binary](src/bin/dbpulse.rs), [CLI](src/cli/), [usage](README.md) |
-| Scheduling, shutdown, and pulse output | [Monitor](src/pulse.rs) and [binary signal handling](src/bin/dbpulse.rs) |
+| Monitor lifecycle, shutdown, and `/metrics` | [Monitor](src/pulse.rs), [binary signal handling](src/bin/dbpulse.rs) |
+| Probe scheduling, result metrics, and JSON records | [Probe loop](src/pulse/probe.rs), [probe metrics](src/pulse/probe/metrics.rs), [pulse record](src/pulse/record.rs) |
 | Database checks and connection policy | [Drivers](src/queries/), [TLS policy and certificate cache](src/tls/) |
 | Metrics, dashboards, and alert rules | [Metric registry](src/metrics.rs), [Grafana](grafana/), [dashboard guide](grafana/README.md) |
+| Remote write | [Configuration](src/remote_write/config.rs), [sender](src/remote_write/sender.rs), [credentials](src/remote_write/sender/auth.rs), [retry state](src/remote_write/retry.rs), [spool](src/remote_write/spool.rs), [file I/O](src/remote_write/spool/storage.rs) |
 | Integration fixtures and packaging | [Just recipes](.justfile), [TLS fixtures](TLS_TESTING.md), [CI](.github/workflows/build.yml), [Dockerfile](Dockerfile) |
 
 - Keep the binary focused on CLI startup and process signals. Put monitoring
   behavior in the library. When changing flags, DSNs, or defaults, check CLI
   help and the examples in the README together.
+- Keep each module focused on one responsibility. Treat file length as a signal
+  to review its boundaries. Move growing unit test groups into adjacent
+  `#[cfg(test)]` submodules. Split production code along existing ownership
+  boundaries and preserve public API paths when moving code. Extract a crate
+  only when it has an independent purpose and a clear dependency boundary.
+- Use concise module docs to explain responsibility and key invariants. Document
+  non-obvious behavior at the owning function, especially protocol transitions,
+  disk commit ordering, and credential handling. Update operator docs when
+  behavior or defaults change.
 - Use the lints in [Cargo.toml](Cargo.toml). Avoid `unwrap`, `expect`, `panic!`,
   unchecked indexing, and holding a lock across `.await` in production paths.
 - Use `mysql` as the driver and metric identity for both MySQL and MariaDB.
@@ -37,6 +49,19 @@ The GitHub repository is `dbpulse-io/dbpulse`.
 - Keep the advisory exceptions in [.cargo/audit.toml](.cargo/audit.toml) and
   [deny.toml](deny.toml) aligned. The reusable test workflow is called by
   [Test & Build](.github/workflows/build.yml).
+
+## Remote write invariants
+
+- Keep remote write opt-in. Without a receiver URL, the monitor serves its
+  probes and `/metrics` without starting a spool worker.
+- Persist snapshots before sending. Keep outage buffering on disk within the
+  configured quota, keep the newest samples at quota, and persist acknowledgement
+  progress before reclaiming a delivered batch. Preserve probe scheduling if
+  delivery or storage stalls.
+- Keep healthy sending free of additional retry-state writes. Preserve recovery
+  pacing, restart backoff, and credential pause behavior when editing retries.
+  Keep credential values out of logs and spool control files. Tenant authorization
+  belongs to the receiver or authenticated gateway and uses verified identity.
 
 ## Local validation
 
@@ -59,6 +84,16 @@ The GitHub repository is `dbpulse-io/dbpulse`.
   through the dashboard's own queries and also runs in CI. Run
   `just test-sqlx-regression` to compare real builds on SQLx 0.9.0 and the
   locked version. See the [dashboard tests](grafana/README.md#test-the-dashboard).
+- For a bug fix, add a focused regression test and verify that it fails on the
+  old behavior and passes with the fix. Use the real CLI for checks that cross
+  a process, filesystem, or receiver boundary. For persistence changes, cover
+  the relevant restart, retry, and ownership transitions.
+- For remote-write changes, use `just test-remote-write` for the real receiver
+  matrix and `just test-remote-write-faults` for crash, outage, and disk recovery.
+  Use `just bench-remote-write` for performance changes. Record the workload,
+  sample interval, CPU, peak RSS, disk writes, and replay time when comparing
+  native delivery with pull-only dbpulse or a vmagent sidecar. Report which
+  checks ran, their outcomes, and any checks that were skipped or blocked.
 - The scratch image consumes staged static binaries under
   `bin/<architecture>/dbpulse`. Use `cargo build --release --locked` for a
   native build or `just build-musl` for the local x86-64 musl build. Release CI
